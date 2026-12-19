@@ -148,6 +148,19 @@ defmodule DefangTest do
       end
     end
 
+    test "leaves no live link, whatever its host" do
+      for {text, defanged} <- [
+            {"http://a.com/?u=https://evil.com/x", "hxxp://a[.]com/?u=hxxps://evil.com/x"},
+            {"http://localhost/x", "hxxp://localhost/x"},
+            {"FTP://3232235777/", "FXP://3232235777/"},
+            {"http://пример.com/x", "hxxp://пример.com/x"},
+            {"http://evil%2ecom/", "hxxp://evil%2ecom/"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.refang(defanged) == text
+      end
+    end
+
     test "completes and normalises what was already defanged" do
       assert Defang.defang("hxxp://evil.com evil(dot)com") == "hxxp://evil[.]com evil[.]com"
     end

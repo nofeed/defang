@@ -65,6 +65,9 @@ to UTF-16 code units, for JavaScript.
 They can be in upper case. The forms in closed brackets for `.` and `@` can have spaces inside
 and around them. Full-width dots and zero-width characters inside indicators are also handled.
 
+`defang/1` changes every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not
+return, so no link with them stays live.
+
 ## Rules against false positives
 
 Nothing is dropped for being private, reserved or ambiguous. Such matches are tagged, and the
@@ -95,6 +98,7 @@ caller decides.
 - Domains with non-ASCII letters are not found. Their `xn--` form is.
 - Hosts outside the public DNS, such as `.local` and `localhost`, are not found.
 - A URL inside another valid one is not returned on its own, not even with `nested: true`. Its domain is.
+- URLs whose host is a number, such as `http://3232235777/`, or has percent-encoding are not found.
 - HTML entities and percent-encoding are not decoded.
 
 ## Performance

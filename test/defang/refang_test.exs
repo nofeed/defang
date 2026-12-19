@@ -67,7 +67,7 @@ defmodule Defang.RefangTest do
   test "full-width dots and zero-width characters" do
     for dot <- ["．", "。", "｡"], do: assert(found("evil#{dot}com") == [domain: "evil.com"])
 
-    for char <- ["\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF"] do
+    for char <- ["\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF", "\u00AD"] do
       assert [%{value: "evil.com", defanged: false, tags: []}] =
                Defang.extract("e#{char}vil#{char}#{char}.com")
     end

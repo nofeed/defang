@@ -167,7 +167,9 @@ defmodule Defang do
       iex> Defang.defang("See http://evil.com/a.php or mail bob@evil.com")
       "See hxxp://evil[.]com/a.php or mail bob[@]evil[.]com"
 
-  Only the scheme and the host of a URL change. IPv6 addresses have no
+  Every `http`, `https` and `ftp` scheme changes, also in URLs that `extract/2`
+  does not return, so that no link stays live. Of a URL, only schemes and the host
+  change. IPv6 addresses have no
   defanged form unless they end in an IPv4 address. Indicators that were already
   defanged get this form too, and `refang/1` restores the text.
   """
@@ -181,12 +183,17 @@ defmodule Defang do
         {[between, defang_raw(match.type, refang(match.raw))], match.start + match.length}
       end)
 
-    IO.iodata_to_binary([parts, binary_part(text, position, byte_size(text) - position)])
+    defanged = [parts, binary_part(text, position, byte_size(text) - position)]
+
+    Regex.replace(
+      ~r/(?<![A-Za-z0-9])(?:https?|ftp)(?=:\/\/)/i,
+      IO.iodata_to_binary(defanged),
+      &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
+    )
   end
 
   defp defang_raw(:url, url) do
     {scheme, authority, rest} = Type.URL.split(url)
-    scheme = scheme |> String.replace("t", "x") |> String.replace("T", "X")
     [scheme, "://", defang_host(authority), rest]
   end
 
