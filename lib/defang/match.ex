@@ -1,0 +1,89 @@
+defmodule Defang.Match do
+  @moduledoc """
+  An indicator found in a text.
+
+    * `type` - what it is.
+    * `value` - refanged and normalised: hosts, hashes and IPv6 addresses are in
+      lower case, and IPv6 addresses are compressed. URL paths and the local
+      part of email addresses keep their case, which can matter.
+    * `raw` - the exact text it was found as.
+    * `start`, `length` - the position of `raw`, in bytes:
+      `binary_part(text, match.start, match.length) == match.raw`. See
+      `char_range/2` for highlighting in a browser.
+    * `defanged` - whether `raw` was defanged. Full-width dots and zero-width
+      characters are cleaned up in `value`, but do not count as defanging.
+    * `confidence` - `:low` for hashes without a label that names the algorithm
+      or says "hash", otherwise `:high`.
+    * `tags` - see `t:tag/0`.
+  """
+
+  @type type ::
+          :ipv4
+          | :ipv4_cidr
+          | :ipv6
+          | :ipv6_cidr
+          | :domain
+          | :url
+          | :email
+          | :md5
+          | :sha1
+          | :sha256
+          | :sha512
+
+  @typedoc """
+  IP addresses and networks have at most one of `:private`, `:loopback`,
+  `:link_local`, `:documentation`, `:multicast` and `:reserved`. A network is
+  tagged by its address, and a URL by the IP address that is its host.
+
+  `:ambiguous` is for domains that may be file names, such as `setup.sh`.
+  """
+  @type tag ::
+          :private
+          | :loopback
+          | :link_local
+          | :documentation
+          | :multicast
+          | :reserved
+          | :ambiguous
+
+  @type confidence :: :high | :low
+
+  @type t :: %__MODULE__{
+          type: type(),
+          value: String.t(),
+          raw: binary(),
+          start: non_neg_integer(),
+          length: pos_integer(),
+          defanged: boolean(),
+          confidence: confidence(),
+          tags: [tag()]
+        }
+
+  @enforce_keys [:type, :value, :raw, :start, :length, :defanged]
+  defstruct [:type, :value, :raw, :start, :length, :defanged, confidence: :high, tags: []]
+
+  @doc """
+  Converts the position of a match to UTF-16 code units, the unit of JavaScript
+  strings. `text` is the text the match was found in.
+
+      iex> text = "🚨 evil[.]com"
+      iex> [match] = Defang.extract(text)
+      iex> {match.start, match.length}
+      {5, 10}
+      iex> Defang.Match.char_range(match, text)
+      {3, 10}
+
+  In JavaScript, that is `text.slice(start, start + length)`. A byte that is not
+  valid UTF-8 counts as one unit.
+  """
+  @spec char_range(t(), binary()) :: {start :: non_neg_integer(), length :: pos_integer()}
+  def char_range(%__MODULE__{start: start, raw: raw}, text),
+    do: {utf16_size(binary_part(text, 0, start), 0), utf16_size(raw, 0)}
+
+  defp utf16_size(<<char::utf8, rest::binary>>, size) when char > 0xFFFF,
+    do: utf16_size(rest, size + 2)
+
+  defp utf16_size(<<_::utf8, rest::binary>>, size), do: utf16_size(rest, size + 1)
+  defp utf16_size(<<_, rest::binary>>, size), do: utf16_size(rest, size + 1)
+  defp utf16_size(<<>>, size), do: size
+end

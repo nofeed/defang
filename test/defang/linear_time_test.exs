@@ -1,0 +1,70 @@
+defmodule Defang.LinearTimeTest do
+  # The text comes from attackers, so no input may take quadratic time. With it,
+  # any of these would take minutes.
+  use ExUnit.Case, async: true
+
+  @size 300_000
+
+  for {name, unit} <- [
+        letters: "a",
+        labels: "a.",
+        hyphens: "a-",
+        only_hyphens: "-",
+        hexadecimal: "ab12",
+        colons: "1:",
+        dots: ".",
+        numbers: "1.",
+        schemes: "http://",
+        urls: "http://a.com/",
+        ats: "a@",
+        files: "a.sh,",
+        partial_overlaps: "fe80::1@a.com ",
+        invalid_urls: "http://a.local/",
+        mixed_urls: "http://a.com/ http://256.1.1.1/ ",
+        mixed_addresses: "1.1.1.1 256.1.1.1 ::1 1::2::3 ",
+        letters_of_other_scripts: "攻",
+        local_part: "a'",
+        closing: ")",
+        brackets: "[",
+        blanks: " ",
+        blank_tokens: "a  [",
+        zero_width: "\u200B",
+        tokens: "[.]",
+        invalid: <<0xFF>>
+      ] do
+    @tag timeout: 10_000
+    test "many #{name}" do
+      unit = unquote(unit)
+      repeated = String.duplicate(unit, div(@size, byte_size(unit)))
+
+      for text <- [
+            repeated,
+            "a" <> repeated,
+            "http://evil.com/" <> repeated,
+            "http://" <> repeated <> "@evil.com"
+          ] do
+        assert is_list(Defang.extract(text, nested: true))
+      end
+    end
+  end
+end
+
+defmodule Defang.LargeInputTest do
+  use ExUnit.Case, async: true
+
+  # The regular expression engine gives up after some millions of steps.
+  @tag timeout: 120_000
+  test "megabytes of one pattern" do
+    ["a.", "1.", "a.sh,", "a'", "@", "a-", "攻"]
+    |> Task.async_stream(
+      fn unit ->
+        text = String.duplicate(unit, div(6_000_000, byte_size(unit)))
+        assert is_list(Defang.extract(text))
+        assert is_list(Defang.extract("http://" <> text))
+      end,
+      max_concurrency: 4,
+      timeout: 60_000
+    )
+    |> Stream.run()
+  end
+end

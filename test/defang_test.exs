@@ -1,0 +1,155 @@
+defmodule DefangTest do
+  use ExUnit.Case, async: true
+
+  import Defang.Helpers
+
+  doctest Defang
+
+  @sha256 String.duplicate("ab12", 16)
+
+  describe "extract/2 options" do
+    test "are validated" do
+      for opts <- [
+            [unknown: 1],
+            [types: [:cve]],
+            [types: :ipv4],
+            [refang: nil],
+            [nested: "yes"]
+          ] do
+        assert_raise ArgumentError, fn -> Defang.extract("", opts) end
+      end
+    end
+
+    test "types selects among the matches" do
+      text = "http://evil.com 10.0.0.0/8 bob@evil.net"
+      assert found(text, types: [:domain]) == [domain: "evil.com", domain: "evil.net"]
+      assert found(text, types: [:ipv4]) == [ipv4: "10.0.0.0"]
+      assert found(text, types: [:ipv4, :ipv4]) == [ipv4: "10.0.0.0"]
+      assert found(text, types: []) == []
+    end
+
+    test "refang: false takes the text as it is" do
+      assert found("evil[.]com evil.net", refang: false) == [domain: "evil.net"]
+      assert [%{defanged: false}] = Defang.extract("evil.net", refang: false)
+    end
+  end
+
+  describe "overlaps" do
+    test "only the longest match is returned" do
+      assert found("http://evil.com/a") == [url: "http://evil.com/a"]
+      assert found("http://1.2.3.4/a") == [url: "http://1.2.3.4/a"]
+      assert found("bob@evil.com") == [email: "bob@evil.com"]
+      assert found("1.2.3.0/24") == [ipv4_cidr: "1.2.3.0/24"]
+      assert found("::ffff:1.2.3.4") == [ipv6: "::ffff:1.2.3.4"]
+      assert found(@sha256) == [sha256: @sha256]
+      assert found("http://evil.com/#{@sha256}") == [url: "http://evil.com/#{@sha256}"]
+    end
+
+    test "nested: true also returns the inner ones, after the outer one" do
+      assert found("http://bob@evil.com/#{@sha256}", nested: true) == [
+               url: "http://bob@evil.com/#{@sha256}",
+               email: "bob@evil.com",
+               domain: "evil.com",
+               sha256: @sha256
+             ]
+
+      assert found(@sha256, nested: true) == [sha256: @sha256]
+    end
+  end
+
+  test "the longest of two that overlap in part is returned" do
+    assert found("fe80::1@evil.com") == [email: "1@evil.com"]
+    assert found("2001:db8::1@a.com") == [ipv6: "2001:db8::1", domain: "a.com"]
+    # The network overlaps the email address, but the address inside it does not.
+    assert found("1.2.3.4/24(at)evil.com") == [ipv4: "1.2.3.4", email: "24@evil.com"]
+    assert [{:ipv6, _}, {:email, _}, {:domain, _}] = found("fe80::1@evil.com", nested: true)
+  end
+
+  describe "the :ambiguous tag" do
+    defp tags(text, opts \\ []), do: for(m <- Defang.extract(text, opts), do: {m.value, m.tags})
+
+    test "marks names that may be files" do
+      assert tags("run setup.sh, main.py and evil.com") ==
+               [{"setup.sh", [:ambiguous]}, {"main.py", [:ambiguous]}, {"evil.com", []}]
+    end
+
+    test "is not on defanged names" do
+      assert tags("setup[.]sh") == [{"setup.sh", []}]
+    end
+
+    test "is not on the host of a URL, even if URLs are not requested" do
+      text = "http://setup.zip/x/install.sh then setup.zip"
+
+      assert tags(text, types: [:domain]) ==
+               [{"setup.zip", []}, {"install.sh", [:ambiguous]}, {"setup.zip", [:ambiguous]}]
+    end
+  end
+
+  describe "positions" do
+    test "are byte offsets into the original text" do
+      text = "é🚨 hxxp[:]//evil [.] com/x, 1[.]2[.]3[.]4"
+
+      assert [
+               %{raw: "hxxp[:]//evil [.] com/x", start: 7, length: 23, defanged: true},
+               %{raw: "1[.]2[.]3[.]4", start: 32, length: 13, defanged: true}
+             ] = Defang.extract(text)
+    end
+
+    test "exclude zero-width characters around an indicator" do
+      assert [%{raw: "ev\u200Bil.com", value: "evil.com", start: 4, defanged: false}] =
+               Defang.extract(" \u200Bev\u200Bil.com\u200B")
+    end
+  end
+
+  test "invalid UTF-8 separates indicators" do
+    assert found(<<0xFF, "evil.com", 0xFE, 0xE2, "1.2.3.4", 0xC3>>) ==
+             [domain: "evil.com", ipv4: "1.2.3.4"]
+  end
+
+  test "indicators are not glued to other scripts" do
+    for text <- ["éevil.com", "evil.comé", "пevil.com", "evil.comп", "é1.2.3.4"] do
+      assert found(text) == [], text
+    end
+
+    for text <- [
+          "“evil.com”",
+          "evil.com…",
+          "、evil.com、",
+          "🚨evil.com🚨",
+          "—evil.com—",
+          "evil.com،",
+          "evil.com।",
+          "evil.com×"
+        ] do
+      assert found(text) == [domain: "evil.com"], text
+    end
+  end
+
+  test "unique/1 tells types apart" do
+    matches = Defang.extract("evil.com http://evil.com evil[.]com HTTP://EVIL.COM", nested: true)
+    assert [%{type: :domain, start: 0}, %{type: :url, start: 9}] = Defang.unique(matches)
+  end
+
+  describe "defang/1" do
+    test "covers every type" do
+      for {text, defanged} <- [
+            {"HTTPS://evil.com:80/a.b?c=d.e", "HXXPS://evil[.]com:80/a.b?c=d.e"},
+            {"ftp://bob@1.2.3.4", "fxp://bob[@]1[.]2[.]3[.]4"},
+            {"a.b@evil.com", "a[.]b[@]evil[.]com"},
+            {"1.2.3.0/24", "1[.]2[.]3[.]0/24"},
+            {"2001:db8::1", "2001:db8::1"},
+            {"fxp.evil.com hxxpserver.com", "fxp[.]evil[.]com hxxpserver[.]com"},
+            {"::ffff:1.2.3.4", "::ffff:1[.]2[.]3[.]4"},
+            {@sha256, @sha256},
+            {"No indicators. None.", "No indicators. None."}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.refang(defanged) == text
+      end
+    end
+
+    test "completes and normalises what was already defanged" do
+      assert Defang.defang("hxxp://evil.com evil(dot)com") == "hxxp://evil[.]com evil[.]com"
+    end
+  end
+end

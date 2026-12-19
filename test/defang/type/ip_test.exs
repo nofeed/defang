@@ -1,0 +1,122 @@
+defmodule Defang.Type.IPTest do
+  use ExUnit.Case, async: true
+
+  import Defang.Helpers
+
+  defp tags(text), do: hd(Defang.extract(text)).tags
+
+  test "IPv4 boundaries" do
+    for text <- [
+          "1.2.3.4",
+          "1.2.3.4.",
+          "(1.2.3.4)",
+          "1.2.3.4:80",
+          "ip=1.2.3.4;",
+          "...1.2.3.4",
+          "<1.2.3.4>",
+          "1.2.3.4/x"
+        ] do
+      assert found(text) == [ipv4: "1.2.3.4"], text
+    end
+
+    assert found("1.2.3.4-1.2.3.9") == [ipv4: "1.2.3.4", ipv4: "1.2.3.9"]
+  end
+
+  test "what is not an IPv4 address" do
+    for text <- [
+          "1.2.3",
+          "1.2.3.4.5",
+          "256.1.1.1",
+          "1.2.3.400",
+          "a1.2.3.4",
+          "1.2.3.4a",
+          "1.2.3.4_",
+          "v1.2.3.4",
+          "010.1.1.1",
+          "1.2.3.04",
+          "1,2,3,4"
+        ] do
+      assert found(text) == [], text
+    end
+  end
+
+  test "four numbers after the word version are a version" do
+    for label <- ["version ", "Version: ", "ver. ", "VER "] do
+      assert found("#{label}1.2.3.4") == [], label
+    end
+
+    aligned = for blanks <- 1..20, do: "Server:" <> String.duplicate(" ", blanks)
+
+    for label <- aligned ++ ["server ", "conversion ", "version\n", "versions "] do
+      assert found("#{label}1.2.3.4") == [ipv4: "1.2.3.4"], label
+    end
+  end
+
+  test "IPv4 networks" do
+    assert found("1.2.3.0/24, 0.0.0.0/0.") == [ipv4_cidr: "1.2.3.0/24", ipv4_cidr: "0.0.0.0/0"]
+    # Not a prefix length, but still an address.
+    for text <- ["1.2.3.4/33", "1.2.3.4/24/x", "1.2.3.4/24.5", "1.2.3.4/240"] do
+      assert found(text) == [ipv4: "1.2.3.4"], text
+    end
+  end
+
+  test "IPv6 forms" do
+    for {text, value} <- [
+          {"2001:0DB8:0000:0000:0000:0000:0000:0001", "2001:db8::1"},
+          {"2001:db8::1.", "2001:db8::1"},
+          {"2001:db8::1:", "2001:db8::1"},
+          {"[fe80::1]:443", "fe80::1"},
+          {"fe80::1%eth0", "fe80::1"},
+          {"2001:db8::", "2001:db8::"},
+          {"::1", "::1"},
+          {"::FFFF:1.2.3.4", "::ffff:1.2.3.4"},
+          {"src:fe80::1", "fe80::1"},
+          {"IP:2001:db8::1", "2001:db8::1"},
+          {"interface:fe80::1", "fe80::1"}
+        ] do
+      assert found(text) == [ipv6: value], text
+    end
+
+    assert found("2001:DB8::/32") == [ipv6_cidr: "2001:db8::/32"]
+    assert found("2001:db8::/129") == [ipv6: "2001:db8::"]
+  end
+
+  test "what is not an IPv6 address" do
+    for text <- [
+          "12:34:56",
+          "2026-12-19T10:20:30",
+          "00:11:22:33:44:55",
+          "00:11:22:33:44:55:66:77",
+          "std::dead",
+          "Foo::A1::B2",
+          "a::b",
+          "::",
+          "1:2:3:4:5:6:7:8:9",
+          "1::2::3",
+          "g::1x"
+        ] do
+      assert found(text) == [], text
+    end
+  end
+
+  test "tags" do
+    for {tag, addresses} <- [
+          private: ~w(10.1.1.1 172.16.0.1 172.31.0.1 192.168.1.1 fc00::1 fd12::1),
+          loopback: ~w(127.0.0.1 ::1 ::ffff:127.0.0.1),
+          link_local: ~w(169.254.1.1 fe80::1 febf::1),
+          documentation: ~w(192.0.2.1 198.51.100.1 203.0.113.1 2001:db8::1 3fff::1),
+          multicast: ~w(224.0.0.1 239.255.255.255 ff02::1),
+          reserved: ~w(0.0.0.0 100.64.0.1 192.0.0.1 198.18.0.1 240.0.0.1 255.255.255.255 100::1)
+        ],
+        address <- addresses do
+      assert tags(address) == [tag], address
+    end
+
+    for address <- ~w(8.8.8.8 172.15.0.1 172.32.0.1 100.128.0.1 2606:4700::1111 ::ffff:8.8.8.8) do
+      assert tags(address) == [], address
+    end
+
+    assert Defang.IP.classify({0, 0, 0, 0, 0, 0, 0, 0}) == [:reserved]
+    assert tags("10.0.0.0/8") == [:private]
+  end
+end
