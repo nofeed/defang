@@ -95,10 +95,15 @@ defmodule Defang.Type.IPTest do
           "1:2:3:4:5:6:7:8:9",
           "1::2::3",
           "g::1x",
-          "%20::1"
+          "%20::1",
+          "fe80::1._x"
         ] do
       assert found(text) == [], text
     end
+  end
+
+  test "an address is not cut out of a longer word" do
+    assert found("fe80::1a.zip") == [domain: "1a.zip"]
   end
 
   test "tags" do

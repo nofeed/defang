@@ -19,6 +19,10 @@ defmodule Defang do
           | {:refang, boolean()}
           | {:nested, boolean()}
 
+  # Escape sequences of JSON strings that separate words, such as \n and \u003c.
+  # The at sign, \u0040, is the only other punctuation that is often escaped.
+  @escape ~S"\\[nrt]|\\u00[23][0-9A-Fa-f]|\\u0040"
+
   @doc """
   Finds every indicator in `text`, in the order of the input.
 
@@ -48,7 +52,10 @@ defmodule Defang do
   @spec extract(binary(), [option()]) :: [Match.t()]
   def extract(text, opts \\ []) when is_binary(text) do
     opts = validate!(opts)
-    source = if opts[:refang], do: Refang.refang(text), else: Refang.identity(text)
+    # Blanked without changing positions. After another backslash it is something else,
+    # such as the network path \\nas.
+    words = Regex.replace(~r/(?<!\\)(?:#{@escape})/, text, &String.duplicate("\n", byte_size(&1)))
+    source = if opts[:refang], do: Refang.refang(words), else: Refang.identity(words)
 
     matches =
       for module <- Type.modules(),
@@ -187,7 +194,7 @@ defmodule Defang do
     defanged = [parts, binary_part(text, position, byte_size(text) - position)]
 
     Regex.replace(
-      ~r/(?<![A-Za-z0-9])(?:https?|ftp)(?=:\/\/)/i,
+      ~r/(?:(?<![A-Za-z0-9])|(?<=#{@escape}))(?:https?|ftp)(?=:\\?\/\\?\/)/i,
       IO.iodata_to_binary(defanged),
       &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
     )

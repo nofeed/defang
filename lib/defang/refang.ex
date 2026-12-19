@@ -44,9 +44,8 @@ defmodule Defang.Refang do
        when is_alnum(char) and char not in ~c"hHfF",
        do: scan(rest, char, at + 1, <<out::binary, char>>, edits)
 
-  # The letters of a scheme also occur inside words and at the start of domains.
-  defp scan(<<char, rest::binary>> = text, prev, at, out, edits)
-       when char in ~c"hHfF" and not is_alnum(prev) do
+  defp scan(<<char, rest::binary>> = text, _prev, at, out, edits)
+       when char in ~c"hHfF" do
     case scheme(text) do
       {replacement, rest} ->
         edit(rest, at, byte_size(replacement), replacement, true, out, edits)
@@ -55,6 +54,10 @@ defmodule Defang.Refang do
         scan(rest, char, at + 1, <<out::binary, char>>, edits)
     end
   end
+
+  # A slash in a JSON string. This is not defanging.
+  defp scan(<<"\\/", rest::binary>>, _prev, at, out, edits),
+    do: edit(rest, at, 2, "/", false, out, edits)
 
   # One bracket is missing: evil[.com, evil.]com
   defp scan(<<pair::binary-2, next, _::binary>> = text, prev, at, out, edits)
@@ -113,8 +116,9 @@ defmodule Defang.Refang do
 
   defp scheme(_text), do: :error
 
+  # The letters of a scheme also occur inside paths and at the start of domains.
   defp scheme_end?(<<s, rest::binary>>) when s in ~c"sS", do: scheme_end?(rest)
-  defp scheme_end?(<<":", _::binary>>), do: true
+  defp scheme_end?(<<":", next, _::binary>>) when next in ~c"/[\\", do: true
   defp scheme_end?(<<"[:", _::binary>>), do: true
   defp scheme_end?(_text), do: false
 

@@ -78,6 +78,7 @@ defmodule Defang.RefangTest do
           "",
           "http ftp hash foo",
           "fxp0: link up",
+          "fxp: 3 ports, hxxp:8080",
           "fxp.evil.com hxxp.com hxxps.com",
           "http://evil.com/3HXTPs6/hxxp/9fxp:",
           "list[0], f(x), {a, b}",

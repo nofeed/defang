@@ -106,6 +106,60 @@ defmodule DefangTest do
     end
   end
 
+  describe "escaped JSON" do
+    test "line breaks, tabs and punctuation separate words" do
+      for escape <- [
+            "\\n",
+            "\\r",
+            "\\t",
+            "\\r\\n",
+            "\\u003c",
+            "\\u0026",
+            "\\u0027",
+            "\\u003E",
+            "\\u0040"
+          ],
+          {type, value} <- [
+            domain: "evil.com",
+            ipv4: "1.2.3.4",
+            ipv6: "fe80::1",
+            email: "bob@evil.com",
+            url: "http://evil.com/a",
+            md5: String.duplicate("ab", 16)
+          ] do
+        text = "see" <> escape <> value <> escape <> "x"
+        assert [%{type: ^type, value: ^value, raw: ^value} = match] = Defang.extract(text)
+        assert match.start == 3 + byte_size(escape)
+        assert found(text, refang: false) == [{type, value}]
+      end
+    end
+
+    test "slashes" do
+      text = ~S({"url":"https:\/\/evil.com\/a\/b.php"})
+
+      assert [%{value: "https://evil.com/a/b.php", raw: ~S(https:\/\/evil.com\/a\/b.php)} = match] =
+               Defang.extract(text)
+
+      refute match.defanged
+      assert found(~S(hxxp:\/\/evil[.]com\/a)) == [url: "http://evil.com/a"]
+    end
+
+    test "network paths keep the first letter of the host" do
+      assert found(~S(\\nas.evil.com\share)) == [domain: "nas.evil.com"]
+    end
+
+    test "defanging leaves no live link, and is reverted" do
+      for {text, defanged} <- [
+            {~S(a\nhttp://evil.com), ~S(a\nhxxp://evil[.]com)},
+            {~S(a\u003chttp://localhost), ~S(a\u003chxxp://localhost)},
+            {~S(http:\/\/localhost\/), ~S(hxxp:\/\/localhost\/)}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.refang(defanged) == Defang.refang(text)
+      end
+    end
+  end
+
   test "invalid UTF-8 separates indicators" do
     assert found(<<0xFF, "evil.com", 0xFE, 0xE2, "1.2.3.4", 0xC3>>) ==
              [domain: "evil.com", ipv4: "1.2.3.4"]
