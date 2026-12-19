@@ -11,7 +11,7 @@ defmodule Defang.Type.IPv4 do
   # what follows the slash is not a prefix length.
   @impl true
   def candidates(text) do
-    ~r/(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]\.)([0-9]{1,3}(?:\.[0-9]{1,3}){3})(?!\.?[A-Za-z0-9_])(?:\/[0-9]{1,2}(?!\.?[A-Za-z0-9_]|\/))?/
+    ~r/(?<![A-Za-z0-9_%])(?<![A-Za-z0-9_]\.)([0-9]{1,3}(?:\.[0-9]{1,3}){3})(?!\.?[A-Za-z0-9_])(?:\/[0-9]{1,2}(?!\.?[A-Za-z0-9_]|\/))?/
     |> Regex.scan(text, return: :index)
     |> Enum.flat_map(&Enum.uniq/1)
   end

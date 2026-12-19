@@ -65,8 +65,8 @@ to UTF-16 code units, for JavaScript.
 They can be in upper case. The forms in closed brackets for `.` and `@` can have spaces inside
 and around them. Full-width dots and zero-width characters inside indicators are also handled.
 
-`defang/1` changes every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not
-return, so no link with them stays live.
+`defang/1` escapes every dot and at sign of an indicator, also in the path of a URL, and changes
+every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not return.
 
 ## Rules against false positives
 

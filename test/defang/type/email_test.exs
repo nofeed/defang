@@ -11,6 +11,7 @@ defmodule Defang.Type.EmailTest do
           {"'bob@evil.com'", "bob@evil.com"},
           {"o'brien@evil.com", "o'brien@evil.com"},
           {"..bob@evil.com.", "bob@evil.com"},
+          {"a.b.c.d.e.f.g@evil.com", "a.b.c.d.e.f.g@evil.com"},
           {"to=bob@evil.com;", "bob@evil.com"}
         ] do
       assert found(text) == [email: value], text

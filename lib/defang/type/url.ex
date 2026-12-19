@@ -13,7 +13,7 @@ defmodule Defang.Type.URL do
   # What comes before the last at sign is the userinfo, as in browsers.
   @impl true
   def candidates(text) do
-    ~r/(?<![A-Za-z0-9_])(?:https?|ftp):\/\/(?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+(?:\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?)(?::[0-9]++)?/i
+    ~r/(?<![A-Za-z0-9_])(?:https?|ftp):\/\/(?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+(?:\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)(?::[0-9]++)?+(?!%)/i
     |> Regex.scan(text, return: :index)
     |> List.flatten()
     |> valid(text)

@@ -21,9 +21,11 @@ defmodule Defang.Type.Domain do
     "#{label}(?:\\.#{label}){1,126}+"
   end
 
+  # Not after a percent sign: "%2Fevil.com" is not 2Fevil.com. The same goes for
+  # IP addresses.
   @impl true
   def candidates(text) do
-    ~r/(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]-)#{source()}/
+    ~r/(?<![A-Za-z0-9_%])(?<![A-Za-z0-9_]-)#{source()}/
     |> Regex.scan(text, return: :index)
     |> List.flatten()
   end
