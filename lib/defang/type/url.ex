@@ -46,7 +46,7 @@ defmodule Defang.Type.URL do
       cond do
         size < byte_size(host) ->
           size = byte_size(scheme) + 3 + byte_size(userinfo) + size
-          {{:url, origin, size, extra}, size}
+          {{:url, origin, size, [confidence: :low] ++ extra}, size}
 
         port?(port) ->
           rest = binary_part(text, start + length, byte_size(text) - start - length)
@@ -109,11 +109,12 @@ defmodule Defang.Type.URL do
 
   defp parse_host(host) do
     case Domain.parse(host, "") do
-      {:domain, value, size, _tags} ->
+      {:domain, value, size, _extra} ->
         {value, size, []}
 
       :error ->
-        with {:ipv4, value, size, tags: tags} <- IPv4.parse(host, ""), do: {value, size, tags}
+        with [{0, {:ipv4, value, size, extra}} | _] <- IPv4.matches(host),
+             do: {value, size, extra[:tags]}
     end
   end
 

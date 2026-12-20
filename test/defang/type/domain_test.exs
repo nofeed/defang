@@ -113,4 +113,52 @@ defmodule Defang.Type.DomainTest do
     assert Defang.defang("evil.com.Then") == "evil[.]com.Then"
     assert found("1.2.3.4.5") == []
   end
+
+  test "code and internal names are not shortened to a domain" do
+    for text <- [
+          "New-Object System.Net.WebClient",
+          "[System.IO.File]::ReadAllBytes",
+          "System.Management.Automation.PowerShell",
+          "user CORP.AD.LOCAL\\bob",
+          "srv01.eu.contoso.local",
+          "http://printer.company.local/",
+          "com.android.vending.billing",
+          "org.apache.commons.io.FileUtils",
+          "java.util.io.File",
+          "user@java.util.io.File"
+        ] do
+      assert found(text) == [], text
+    end
+
+    for suffix <- ~w(local localdomain lan internal intranet corp home LAN),
+        text <- ["evil.com.#{suffix}", "evil.com.#{suffix}.x"] do
+      assert found(text) == [], text
+    end
+
+    for root <- ~w(com org net edu gov io java javax android COM) do
+      assert found("#{root}.evil.com.x") == [], root
+      # Only shortened names are held to these rules.
+      assert found("#{root}.evil.com") == [domain: "#{String.downcase(root)}.evil.com"]
+    end
+
+    assert found("Www.Evil.com") == [domain: "www.evil.com"]
+    assert found("Evil.com.x") == []
+  end
+
+  test "a shortened name has low confidence" do
+    for {text, value} <- [
+          {"Contacted evil.com.Then it exited", "evil.com"},
+          {"www.evil.com.badtld", "www.evil.com"},
+          {"EVIL-1.com.Then", "evil-1.com"}
+        ] do
+      assert [%{value: ^value, confidence: :low}] = Defang.extract(text)
+      assert [%{value: ^value, confidence: :high}] = Defang.extract(value)
+    end
+
+    assert [%{raw: "evil[.]com", defanged: true, confidence: :low}] =
+             Defang.extract("see evil[.]com[.]Then")
+
+    assert [%{raw: "evil.com", defanged: false}] = Defang.extract("evil.com[.]Then")
+    assert [%{value: "setup.sh", tags: [:ambiguous]}] = Defang.extract("setup.sh.Then")
+  end
 end

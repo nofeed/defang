@@ -188,4 +188,21 @@ defmodule Defang.Type.IPTest do
       assert tags(address) == tags, address
     end
   end
+
+  test "an IPv4 address before a dot and a word" do
+    assert [%{type: :ipv4, value: "1.2.3.4", raw: "1.2.3.4", confidence: :low}] =
+             Defang.extract("1.2.3.4.Then")
+
+    assert [%{confidence: :high}] = Defang.extract("1.2.3.4. Then")
+
+    for text <- [
+          "1.2.3.4.5",
+          "1.2.3.4.5.Then",
+          "1.2.3.4._x",
+          "256.1.1.1.Then",
+          "version 1.2.3.4.Then"
+        ] do
+      assert found(text) == [], text
+    end
+  end
 end

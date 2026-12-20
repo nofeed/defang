@@ -58,6 +58,15 @@ defmodule Defang do
   def extract(text, opts \\ []) when is_binary(text) do
     opts = validate!(opts)
     source = if opts[:refang], do: Refang.refang(text), else: Refang.identity(text)
+
+    text
+    |> find(source)
+    |> Enum.filter(&(&1.type in opts[:types]))
+    |> select(opts[:nested])
+  end
+
+  # Every match, also those inside others. `source` is the text, refanged or not.
+  defp find(text, source) do
     # Blanked without changing positions. After another backslash it is something else,
     # such as the network path \\nas.
     blank = &String.duplicate("\n", byte_size(&1))
@@ -86,8 +95,6 @@ defmodule Defang do
     matches
     |> Enum.sort_by(fn {match, _host} -> {match.start, -match.length} end)
     |> resolve_ambiguous({0, nil})
-    |> Enum.filter(&(&1.type in opts[:types]))
-    |> select(opts[:nested])
   end
 
   defp validate!(opts) do
@@ -187,9 +194,13 @@ defmodule Defang do
   """
   @spec defang(binary()) :: binary()
   def defang(text) when is_binary(text) do
+    source = Refang.refang(text)
+    escaped = escape(text, source)
+
     # What refanging hides is escaped too: without a zero-width space after it, a domain
     # can be glued to the next word.
-    defanged = text |> escape(refang: true) |> escape(refang: false)
+    defanged =
+      if source.edits == {}, do: escaped, else: escape(escaped, Refang.identity(escaped))
 
     Regex.replace(
       ~r/(?:(?<![A-Za-z0-9])|(?<=#{@escape}))(?:https?|ftp)(?=:\\?\/\\?\/)/i,
@@ -198,10 +209,11 @@ defmodule Defang do
     )
   end
 
-  defp escape(text, opts) do
+  defp escape(text, source) do
     {parts, position} =
       text
-      |> extract(opts)
+      |> find(source)
+      |> longest()
       |> Enum.map_reduce(0, fn match, position ->
         between = binary_part(text, position, match.start - position)
         raw = match.raw |> refang() |> String.replace([".", "@"], &"[#{&1}]")

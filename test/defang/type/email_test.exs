@@ -39,4 +39,9 @@ defmodule Defang.Type.EmailTest do
       assert found(local <> "@evil.com") == [domain: "evil.com"]
     end
   end
+
+  test "confidence is low if what follows was cut" do
+    assert [%{value: "bob@evil.com", confidence: :low}] = Defang.extract("bob@EVIL.com.Then")
+    assert [%{confidence: :high}] = Defang.extract("bob@EVIL.com")
+  end
 end

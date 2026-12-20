@@ -69,7 +69,7 @@ defmodule Defang.Type.HashTest do
           "http://a.com/rehash ",
           "hashtag: ",
           "digestive ",
-          "checksums ",
+          "hashing ",
           "cmd5 ",
           "xsha256 ",
           "1md5 "
@@ -104,5 +104,12 @@ defmodule Defang.Type.HashTest do
     for label <- ["SHA2-512 ", "SHA2 ", "SHA2-2560 ", "SHA-2 1 "] do
       assert confidence(label <> sha256) == :low, label
     end
+  end
+
+  test "plural labels" do
+    for label <- ["hashes: ", "checksums ", "digests ", "Hashes\t"],
+        do: assert(confidence(label <> @md5) == :high, label)
+
+    for word <- ["hashess ", "digestss "], do: assert(confidence(word <> @md5) == :low, word)
   end
 end

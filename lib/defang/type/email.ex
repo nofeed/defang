@@ -25,8 +25,8 @@ defmodule Defang.Type.Email do
     [local, host] = :binary.split(candidate, "@")
 
     with true <- byte_size(local) <= 64,
-         {:domain, domain, size, _tags} <- Domain.parse(host, before) do
-      {:email, "#{local}@#{domain}", byte_size(local) + 1 + size, []}
+         {:domain, domain, size, extra} <- Domain.parse(host, before) do
+      {:email, "#{local}@#{domain}", byte_size(local) + 1 + size, confidence: extra[:confidence]}
     else
       _ -> :error
     end

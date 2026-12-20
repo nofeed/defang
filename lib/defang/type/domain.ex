@@ -6,6 +6,13 @@ defmodule Defang.Type.Domain do
 
   import Defang.Chars, only: [is_alnum: 1]
 
+  # Top labels of private networks, which are not in the public DNS. `arpa` is, but for
+  # reverse lookups.
+  @private_suffixes ~w(local localdomain lan internal intranet corp home arpa)
+
+  # What the names of packages start with: org.apache.commons.io
+  @package_roots ~w(com org net edu gov io java javax android)
+
   @impl true
   def types, do: [:domain]
 
@@ -34,25 +41,40 @@ defmodule Defang.Type.Domain do
   # each step after that looks at two labels.
   @spec parse(binary(), binary()) :: Type.parsed() | :error
   def parse(candidate, _before) do
-    labels =
-      candidate |> :binary.split(".", [:global]) |> Enum.take_while(&(byte_size(&1) <= 63))
+    labels = :binary.split(candidate, ".", [:global])
+    short = Enum.take_while(labels, &(byte_size(&1) <= 63))
+    size = Enum.reduce(short, -1, &(byte_size(&1) + 1 + &2))
 
-    size = Enum.reduce(labels, -1, &(byte_size(&1) + 1 + &2))
-    longest(Enum.reverse(labels), size, candidate)
-  end
-
-  defp longest([last, name | labels], size, candidate) do
-    tld = String.downcase(last, :ascii)
-
-    if size <= 253 and registrable?(name, tld) do
+    with {count, size, tld} <- longest(Enum.reverse(short), length(short), size),
+         whole? = size == byte_size(candidate),
+         true <- whole? or shortenable?(Enum.split(labels, count)) do
       domain = candidate |> binary_part(0, size) |> String.downcase(:ascii)
-      {:domain, domain, size, tags: tags(tld)}
+      {:domain, domain, size, tags: tags(tld), confidence: if(whole?, do: :high, else: :low)}
     else
-      longest([name | labels], size - byte_size(last) - 1, candidate)
+      _ -> :error
     end
   end
 
-  defp longest(_labels, _size, _candidate), do: :error
+  # The number of labels, the size and the TLD. The labels are in reverse.
+  defp longest([last, name | labels], count, size) do
+    tld = String.downcase(last, :ascii)
+
+    if size <= 253 and registrable?(name, tld),
+      do: {count, size, tld},
+      else: longest([name | labels], count - 1, size - byte_size(last) - 1)
+  end
+
+  defp longest(_labels, _count, _size), do: :error
+
+  # Dotted names in code and of internal hosts also start with what could be a domain:
+  # System.Net.WebClient, com.android.vending, printer.company.local.
+  defp shortenable?({[first | _] = kept, removed}) do
+    String.downcase(first, :ascii) not in @package_roots and Enum.all?(kept, &single_case?/1) and
+      not Enum.any?(removed, &(String.downcase(&1, :ascii) in @private_suffixes))
+  end
+
+  defp single_case?(label),
+    do: label in [String.downcase(label, :ascii), String.upcase(label, :ascii)]
 
   # Not in the IANA list, because it is not in the DNS. The name encodes the key of the
   # service in base 32: 56 characters, or 16 in the old version.

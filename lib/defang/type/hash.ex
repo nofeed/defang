@@ -9,7 +9,7 @@ defmodule Defang.Type.Hash do
   # How far before a hash its label can be, in bytes.
   @label_distance 64
 
-  # Of the longest label, "sha-2 256", and the character after it.
+  # Of the longest labels, "sha-2 256" and "checksums", and the character after it.
   @label_size 10
 
   defguardp is_separator(char) when char in ~c"-_ "
@@ -81,6 +81,9 @@ defmodule Defang.Type.Hash do
   defp word(<<"md5", _::binary>>), do: :md5
   defp word(<<"md-5", _::binary>>), do: :md5
   defp word(<<"imphash", _::binary>>), do: :md5
+  defp word(<<"hashes", rest::binary>>), do: any(rest)
+  defp word(<<"checksums", rest::binary>>), do: any(rest)
+  defp word(<<"digests", rest::binary>>), do: any(rest)
   defp word(<<"hash", rest::binary>>), do: any(rest)
   defp word(<<"checksum", rest::binary>>), do: any(rest)
   defp word(<<"digest", rest::binary>>), do: any(rest)

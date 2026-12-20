@@ -48,10 +48,11 @@ defmodule Defang.PropertyTest do
       all = Defang.extract(text, nested: true)
       outer = Defang.extract(text)
 
-      live = Defang.extract(defanged, types: [:domain, :email, :url], refang: false, nested: true)
+      # An IPv6 address can win from a domain, as in "fe80::1a.zip". See the README.
+      for match <- Defang.extract(defanged, refang: false),
+          do: refute(match.type in [:domain, :email, :url, :ipv4])
 
-      for match <- live,
-          do: refute({match.type, match.value} in Enum.map(outer, &{&1.type, &1.value}))
+      assert defanged == defang_in_two_passes(text)
 
       for match <- all do
         assert binary_part(text, match.start, match.length) == match.raw
@@ -64,5 +65,23 @@ defmodule Defang.PropertyTest do
 
       assert all -- (all -- outer) == outer
     end
+  end
+
+  # `defang/1` leaves out the second pass when it is not needed.
+  defp defang_in_two_passes(text) do
+    for refang <- [true, false], reduce: text do
+      text ->
+        for match <- text |> Defang.extract(refang: refang) |> Enum.reverse(), reduce: text do
+          text ->
+            raw = match.raw |> Defang.refang() |> String.replace([".", "@"], &"[#{&1}]")
+            stop = match.start + match.length
+            rest = binary_part(text, stop, byte_size(text) - stop)
+            binary_part(text, 0, match.start) <> raw <> rest
+        end
+    end
+    |> String.replace(
+      ~r/((?<![A-Za-z0-9])|(?<=\\[nrt]|\\u[0-9A-Fa-f]{4}))(https?|ftp)(?=:\\?\/\\?\/)/i,
+      &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
+    )
   end
 end

@@ -13,7 +13,8 @@ defmodule Defang.Match do
     * `defanged` - whether `raw` was defanged. Full-width dots and zero-width
       characters are cleaned up in `value`, but do not count as defanging.
     * `confidence` - `:low` for hashes without a label that names the algorithm
-      or says "hash", otherwise `:high`.
+      or says "hash", and for indicators cut from a longer dotted name, such as
+      `evil.com` in `evil.com.Then` and `1.2.3.4` in `1.2.3.4.Then`. Otherwise `:high`.
     * `tags` - see `t:tag/0`.
   """
 

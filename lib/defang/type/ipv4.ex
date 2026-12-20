@@ -10,22 +10,25 @@ defmodule Defang.Type.IPv4 do
   def types, do: [:ipv4, :ipv4_cidr]
 
   # A network is also a candidate address, for when only addresses are wanted or
-  # what follows the slash is not a prefix length.
+  # what follows the slash is not a prefix length. A candidate has a dot at the end if a
+  # letter follows it.
   @impl true
   def matches(text) do
-    ~r/(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]\.)([0-9]{1,3}(?:\.[0-9]{1,3}){3})(?!\.?[A-Za-z0-9_])(?:\/[0-9]{1,2}(?!\.?[A-Za-z0-9_]|\/))?/
+    ~r/(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]\.)([0-9]{1,3}(?:\.[0-9]{1,3}){3}(?:\.(?=[A-Za-z])|(?!\.?[A-Za-z0-9_])))(?:\/[0-9]{1,2}(?!\.?[A-Za-z0-9_]|\/))?/
     |> Regex.scan(text, return: :index)
     |> Enum.flat_map(&Enum.uniq/1)
     |> Type.parse_all(text, &parse/2)
   end
 
-  @spec parse(binary(), binary()) :: Type.parsed() | :error
-  def parse(candidate, before) do
+  defp parse(candidate, before) do
+    address = String.replace_suffix(candidate, ".", "")
+
     with false <- version?(before),
-         {kind, value, tags} <- IP.parse(candidate, 32),
+         {kind, value, tags} <- IP.parse(address, 32),
          # A leading zero means octal to some software and nothing to other.
-         true <- value == candidate do
-      {type(kind), value, byte_size(candidate), tags: tags}
+         true <- value == address do
+      confidence = if address == candidate, do: :high, else: :low
+      {type(kind), value, byte_size(address), tags: tags, confidence: confidence}
     else
       _ -> :error
     end

@@ -19,8 +19,12 @@ inputs =
 IO.puts("#{length(Defang.extract(inputs["mixed, 1 MB"]))} indicators in the mixed text")
 
 Benchee.run(
-  %{"extract/1" => &Defang.extract/1, "refang/1" => &Defang.refang/1},
+  %{
+    "extract/1" => &Defang.extract/1,
+    "refang/1" => &Defang.refang/1,
+    "defang/1" => &Defang.defang/1
+  },
   inputs: inputs,
   warmup: 1,
-  time: 5
+  time: 3
 )

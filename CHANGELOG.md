@@ -14,13 +14,18 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 
 - A domain followed by a dot and another word was lost, and `defang/1` left it live: `evil.com.Then`
   and `www.evil.com.badtld` gave nothing. The longest valid start is now found, also in email addresses
-  and URLs. Other dotted names, such as `java.util.io.File`, can now give a domain.
+  and URLs, with `:low` confidence. Names that look like code or internal hosts, such as
+  `System.Net.WebClient` and `printer.company.local`, still give nothing. The README has the rule.
+- An IPv4 address followed by a dot and a word was lost in the same way. `1.2.3.4.Then` and
+  `http://1.2.3.4.x/` now give the address and the URL, with `:low` confidence. With `nested: true` or
+  `types: [:ipv4]`, so do host names such as `1.2.3.4.example.com`.
 - `defang/1` left a domain live if a zero-width character was all that separated it from the next word.
-  It now reads the text twice, so it takes longer.
+  It now reads the text a second time if it has anything defanged, which takes about 40% longer than
+  0.1.0 for mixed text. Other text takes as long as before.
 - IPv6 values have the form of RFC 5952: `::1:2` had the value `::0.1.0.2`. Only IPv4-mapped addresses
   are written with an IPv4 address.
-- Hash labels are whole words. `#hashtag`, `rehash` and `cmd5` no longer give `:high` confidence, and
-  neither does the plural `hashes`.
+- Hash labels are whole words. `#hashtag`, `rehash` and `cmd5` no longer give `:high` confidence.
+  Plurals, such as `hashes`, still do.
 - URLs with an empty port, such as `http://evil.com:/path`, are whole. The value leaves out the colon.
 - `mix defang.update_tlds` is no longer in the package, where it wrote to the project that used it. It
   also refuses arguments and lists that are too short.
