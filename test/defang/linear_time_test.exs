@@ -30,6 +30,8 @@ defmodule Defang.LinearTimeTest do
         blank_tokens: "a  [",
         zero_width: "\u200B",
         tokens: "[.]",
+        escapes: "\\n",
+        escaped_slashes: "\\/",
         invalid: <<0xFF>>
       ] do
     @tag timeout: 10_000

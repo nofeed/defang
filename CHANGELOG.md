@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format is based on
   SHA-1, SHA-256 and SHA-512 hashes, with their positions in the text.
 - Recognition of defanged indicators, full-width dots and zero-width characters.
 - Onion service names.
+- Support for escape sequences of raw JSON.
 - Tags for special-purpose IP addresses, also as the host of a URL, and for domains that may be file names, and a
   confidence for hashes.
 - `Defang.refang/1` and `Defang.defang/1`.

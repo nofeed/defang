@@ -101,6 +101,11 @@ defmodule Defang.Type.IPTest do
     end
   end
 
+  test "a service name after an IPv6 address, as tcpdump writes it" do
+    for text <- ["2001:db8::1.https > ", "2001:db8::1:https", "2001:db8::1.Then"],
+        do: assert(found(text) == [ipv6: "2001:db8::1"])
+  end
+
   test "tags" do
     for {tag, addresses} <- [
           private: ~w(10.1.1.1 172.16.0.1 172.31.0.1 192.168.1.1 fc00::1 fd12::1),
