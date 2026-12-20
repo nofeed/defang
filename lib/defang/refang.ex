@@ -20,7 +20,10 @@ defmodule Defang.Refang do
   defguardp is_blank(char) when char in ~c" \t"
   # Full-width full stop, ideographic full stop and its half-width form.
   defguardp is_wide_dot(char) when char in [0xFF0E, 0x3002, 0xFF61]
-  defguardp is_zero_width(char) when char in 0x200B..0x200D or char in [0x2060, 0xFEFF]
+  # The soft hyphen, 0xAD, is only visible at the end of a line.
+  defguardp is_zero_width(char)
+            when char in 0x200B..0x200D or char in [0xAD, 0x2060, 0xFEFF]
+
   defguardp is_t_or_x(char) when char in ~c"tTxX"
 
   @doc "Treats the text as it is."

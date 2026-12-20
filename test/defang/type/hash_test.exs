@@ -42,6 +42,8 @@ defmodule Defang.Type.HashTest do
       assert confidence(label <> @sha1) == :high, label
     end
 
+    assert confidence("MD5" <> String.duplicate(".", 61) <> @md5) == :high
+    assert confidence("MD5" <> String.duplicate(".", 62) <> @md5) == :low
     assert confidence("sha256:" <> String.duplicate("ab", 32)) == :high
     assert confidence("SHA-512 " <> String.duplicate("ab", 64)) == :high
   end

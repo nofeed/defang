@@ -103,6 +103,12 @@ defmodule Defang.Type.URLTest do
       assert found(text) == [], text
     end
 
+    # The at sign is encoded, so the host is not good.com.
+    assert found("http://good.com%40evil.com/") == [domain: "good.com"]
+    assert found("http://1.2.3.4:80%40evil.com/") == [ipv4: "1.2.3.4"]
+    assert found("http://good.com.%40evil.com/") == [domain: "good.com"]
+    assert found("http://evil.com:65535/") == [url: "http://evil.com:65535/"]
+    assert found("http://evil.com:65536/") == [domain: "evil.com"]
     assert found("http://evil.com:99999/") == [domain: "evil.com"]
     assert found("gopher://evil.com/") == [domain: "evil.com"]
   end

@@ -37,12 +37,13 @@ defmodule Defang.PropertyTest do
     pieces =
       member_of(
         ~w<[ ] ( ) { } . : / // @ , ; ' % - _ \\ [.] [dot] (at) [:] :// hxxp http fxp> ++
-          ~w<http:// evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
+          ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
           [" ", "\n", "\u200B", <<0xFF>>, <<0xE3, 0x80>>]
       )
 
     check all pieces <- list_of(pieces, max_length: 30), max_runs: 2000 do
       text = IO.iodata_to_binary(pieces)
+      refute Defang.defang(text) =~ ~r/(?<![A-Za-z0-9])(https?|ftp):\/\//i
       all = Defang.extract(text, nested: true)
       outer = Defang.extract(text)
 

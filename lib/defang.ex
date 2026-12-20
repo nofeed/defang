@@ -165,11 +165,13 @@ defmodule Defang do
   Defangs the URLs, domains, email addresses and IP addresses in a text.
 
       iex> Defang.defang("See http://evil.com/a.php or mail bob@evil.com")
-      "See hxxp://evil[.]com/a.php or mail bob[@]evil[.]com"
+      "See hxxp://evil[.]com/a[.]php or mail bob[@]evil[.]com"
 
-  Only the scheme and the host of a URL change. IPv6 addresses have no
-  defanged form unless they end in an IPv4 address. Indicators that were already
-  defanged get this form too, and `refang/1` restores the text.
+  Every dot and at sign of an indicator changes, also in the path of a URL, which can
+  contain other domains. So does every `http`, `https` and `ftp` scheme, also in URLs
+  that `extract/2` does not return. IPv6 addresses have no defanged form unless they
+  end in an IPv4 address. Indicators that were already defanged get this form too, and
+  `refang/1` restores the text.
   """
   @spec defang(binary()) :: binary()
   def defang(text) when is_binary(text) do
@@ -178,20 +180,16 @@ defmodule Defang do
       |> extract()
       |> Enum.map_reduce(0, fn match, position ->
         between = binary_part(text, position, match.start - position)
-        {[between, defang_raw(match.type, refang(match.raw))], match.start + match.length}
+        raw = match.raw |> refang() |> String.replace([".", "@"], &"[#{&1}]")
+        {[between, raw], match.start + match.length}
       end)
 
-    IO.iodata_to_binary([parts, binary_part(text, position, byte_size(text) - position)])
+    defanged = [parts, binary_part(text, position, byte_size(text) - position)]
+
+    Regex.replace(
+      ~r/(?<![A-Za-z0-9])(?:https?|ftp)(?=:\/\/)/i,
+      IO.iodata_to_binary(defanged),
+      &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
+    )
   end
-
-  defp defang_raw(:url, url) do
-    {scheme, authority, rest} = Type.URL.split(url)
-    scheme = scheme |> String.replace("t", "x") |> String.replace("T", "X")
-    [scheme, "://", defang_host(authority), rest]
-  end
-
-  # Hashes have neither dots nor at signs.
-  defp defang_raw(_type, raw), do: defang_host(raw)
-
-  defp defang_host(host), do: String.replace(host, [".", "@"], &"[#{&1}]")
 end

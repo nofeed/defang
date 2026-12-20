@@ -36,12 +36,25 @@ defmodule Defang.Type.DomainTest do
           "evil..com",
           "evil_x.com",
           "evil.com_",
+          "http%3A%2F%2Fevil.com",
           "evil-.com",
           "#{long_label}.com",
           long_name
         ] do
       assert found(text) == [], text
     end
+  end
+
+  test "the longest names" do
+    label = String.duplicate("z", 63)
+
+    name = fn last ->
+      Enum.join([label, label, label, String.duplicate("y", last), "com"], ".")
+    end
+
+    assert byte_size(name.(57)) == 253
+    assert found(name.(57)) == [domain: name.(57)]
+    assert found(name.(58)) == []
   end
 
   test "onion services" do
@@ -62,7 +75,14 @@ defmodule Defang.Type.DomainTest do
       assert found(String.replace(name, "2", "1")) == []
     end
 
-    for text <- ["red.onion", "server.local", "http://localhost/"], do: assert(found(text) == [])
+    for text <- [
+          "#{String.duplicate("ab2z7xyq", 3)}.onion",
+          "ab2z7xy8ab2z7xyq.onion",
+          "red.onion",
+          "server.local",
+          "http://localhost/"
+        ],
+        do: assert(found(text) == [])
   end
 
   test "every TLD treated as a file extension is a TLD" do

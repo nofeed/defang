@@ -57,6 +57,11 @@ defmodule DefangTest do
     end
   end
 
+  test "of two that start together, the longest is first" do
+    assert [{:email, _}, {:domain, "evil.com"}, _] = found("evil.com@evil.net", nested: true)
+    assert [{:ipv6_cidr, _}, {:ipv6, _}] = found("fe80::/10", nested: true)
+  end
+
   test "the longest of two that overlap in part is returned" do
     assert found("fe80::1@evil.com") == [email: "1@evil.com"]
     assert found("2001:db8::1@a.com") == [ipv6: "2001:db8::1", domain: "a.com"]
@@ -101,13 +106,30 @@ defmodule DefangTest do
     end
   end
 
+  test "a percent sign that encodes nothing separates indicators" do
+    for value <- ["evil.com", "1.2.3.4", "::1"] do
+      assert [{_, ^value}] = found("LIKE '%#{value}%'")
+      assert found("%2F#{value}") == []
+    end
+
+    assert found("LIKE '%http://evil.com%'") == [url: "http://evil.com"]
+  end
+
   test "invalid UTF-8 separates indicators" do
     assert found(<<0xFF, "evil.com", 0xFE, 0xE2, "1.2.3.4", 0xC3>>) ==
              [domain: "evil.com", ipv4: "1.2.3.4"]
   end
 
   test "indicators are not glued to other scripts" do
-    for text <- ["éevil.com", "evil.comé", "пevil.com", "evil.comп", "é1.2.3.4"] do
+    for text <- [
+          "攻evil.com",
+          "𝒳evil.com",
+          "éevil.com",
+          "evil.comé",
+          "пevil.com",
+          "evil.comп",
+          "é1.2.3.4"
+        ] do
       assert found(text) == [], text
     end
 
@@ -133,7 +155,7 @@ defmodule DefangTest do
   describe "defang/1" do
     test "covers every type" do
       for {text, defanged} <- [
-            {"HTTPS://evil.com:80/a.b?c=d.e", "HXXPS://evil[.]com:80/a.b?c=d.e"},
+            {"HTTPS://evil.com:80/a.b?c=d.e", "HXXPS://evil[.]com:80/a[.]b?c=d[.]e"},
             {"ftp://bob@1.2.3.4", "fxp://bob[@]1[.]2[.]3[.]4"},
             {"a.b@evil.com", "a[.]b[@]evil[.]com"},
             {"1.2.3.0/24", "1[.]2[.]3[.]0/24"},
@@ -142,6 +164,20 @@ defmodule DefangTest do
             {"::ffff:1.2.3.4", "::ffff:1[.]2[.]3[.]4"},
             {@sha256, @sha256},
             {"No indicators. None.", "No indicators. None."}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.refang(defanged) == text
+      end
+    end
+
+    test "leaves no live link, whatever its host" do
+      for {text, defanged} <- [
+            {"http://a.com/?u=https://evil.com/x", "hxxp://a[.]com/?u=hxxps://evil[.]com/x"},
+            {"http://localhost/x", "hxxp://localhost/x"},
+            {"FTP://3232235777/", "FXP://3232235777/"},
+            {"http://пример.com/x", "hxxp://пример.com/x"},
+            {"xhttp://localhost", "xhttp://localhost"},
+            {"http://evil%2ecom/", "hxxp://evil%2ecom/"}
           ] do
         assert Defang.defang(text) == defanged
         assert Defang.refang(defanged) == text
