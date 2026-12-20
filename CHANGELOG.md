@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 ### Added
 
 - Extraction of IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, and MD5,
@@ -18,4 +20,5 @@ All notable changes to this project are documented here. The format is based on
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/commits/main
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/nofeed/defang/releases/tag/v0.1.0
