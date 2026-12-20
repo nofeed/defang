@@ -55,9 +55,11 @@ defmodule Defang.Refang do
     end
   end
 
-  # A slash in a JSON string. This is not defanging.
-  defp scan(<<"\\/", rest::binary>>, _prev, at, out, edits),
-    do: edit(rest, at, 2, "/", false, out, edits)
+  # Escaped characters of URLs in JSON strings. This is not defanging.
+  for {escape, char} <- [{"\\/", "/"}, {"\\u0026", "&"}, {"\\u003d", "="}, {"\\u003D", "="}] do
+    defp scan(<<unquote(escape), rest::binary>>, _prev, at, out, edits),
+      do: edit(rest, at, unquote(byte_size(escape)), unquote(char), false, out, edits)
+  end
 
   # One bracket is missing: evil[.com, evil.]com
   defp scan(<<pair::binary-2, next, _::binary>> = text, prev, at, out, edits)

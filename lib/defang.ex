@@ -29,7 +29,7 @@ defmodule Defang do
 
     * `:types` - the types to return. All by default.
     * `:refang` - whether to recognise defanged indicators, full-width dots,
-      zero-width characters and the `\\/` of JSON. Defaults to `true`.
+      zero-width characters and the `\\/`, `\\u0026` and `\\u003d` of JSON. Defaults to `true`.
     * `:nested` - whether to also return indicators inside longer ones, such as
       the domain of a URL. Defaults to `false`, which returns only the longest
       of the requested types.
@@ -51,17 +51,18 @@ defmodule Defang do
   @spec extract(binary(), [option()]) :: [Match.t()]
   def extract(text, opts \\ []) when is_binary(text) do
     opts = validate!(opts)
+    source = if opts[:refang], do: Refang.refang(text), else: Refang.identity(text)
     # Blanked without changing positions. After another backslash it is something else,
     # such as the network path \\nas.
-    words = Regex.replace(~r/(?<!\\)(?:#{@escape})/, text, &String.duplicate("\n", byte_size(&1)))
-    source = if opts[:refang], do: Refang.refang(words), else: Refang.identity(words)
+    blank = &String.duplicate("\n", byte_size(&1))
+    words = Regex.replace(~r/(?<!\\)(?:#{@escape})/, source.text, blank)
 
     matches =
       for module <- Type.modules(),
-          {start, length} <- module.candidates(source.text),
-          not Chars.glued?(source.text, start, length),
+          {start, length} <- module.candidates(words),
+          not Chars.glued?(words, start, length),
           <<before::binary-size(^start), candidate::binary-size(^length), _::binary>> =
-            source.text,
+            words,
           {type, value, extra} <- [module.parse(candidate, before)] do
         {start, length, defanged} = Refang.locate(source, start, length)
         raw = binary_part(text, start, length)
@@ -162,7 +163,8 @@ defmodule Defang do
 
   This replaces defanged punctuation wherever it is, not only in indicators.
   Between ASCII characters it also replaces full-width dots and removes
-  zero-width characters. `\\/`, a slash in JSON, becomes `/`.
+  zero-width characters. In JSON, `\\/`, `\\u0026` and
+  `\\u003d` become `/`, `&` and `=`.
   """
   @spec refang(binary()) :: binary()
   def refang(text) when is_binary(text), do: Refang.refang(text).text

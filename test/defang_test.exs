@@ -114,7 +114,6 @@ defmodule DefangTest do
             "\\t",
             "\\r\\n",
             "\\u003c",
-            "\\u0026",
             "\\u0027",
             "\\u003E",
             "\\u0040"
@@ -142,6 +141,24 @@ defmodule DefangTest do
 
       refute match.defanged
       assert found(~S(hxxp:\/\/evil[.]com\/a)) == [url: "http://evil.com/a"]
+    end
+
+    test "ampersands and equals signs are part of a URL" do
+      for equals <- ["\\u003d", "\\u003D"] do
+        raw = "http://evil.com/?a#{equals}1\\u0026b=2"
+        value = "http://evil.com/?a=1&b=2"
+
+        assert [%{value: ^value, raw: ^raw, start: 6, defanged: false}] =
+                 Defang.extract(~s({"u":"#{raw}"}))
+
+        assert Defang.refang(raw) == value
+      end
+
+      assert found("a.com\\u0026b.com\\u003d1.2.3.4\\u0026fe80::1") ==
+               [domain: "a.com", domain: "b.com", ipv4: "1.2.3.4", ipv6: "fe80::1"]
+
+      assert found("\\u0026evil.com\\u0026x", refang: false) == [domain: "evil.com"]
+      assert Defang.defang("\\u0026http://localhost") == "\\u0026hxxp://localhost"
     end
 
     test "network paths keep the first letter of the host" do

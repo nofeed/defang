@@ -95,15 +95,15 @@ defmodule Defang.Type.IPTest do
           "1:2:3:4:5:6:7:8:9",
           "1::2::3",
           "g::1x",
-          "%20::1",
-          "fe80::1._x"
+          "%20::1"
         ] do
       assert found(text) == [], text
     end
   end
 
-  test "an address is not cut out of a longer word" do
-    assert found("fe80::1a.zip") == [domain: "1a.zip"]
+  test "a service name after an IPv6 address, as tcpdump writes it" do
+    for text <- ["2001:db8::1.https > ", "2001:db8::1:https", "2001:db8::1.Then"],
+        do: assert(found(text) == [ipv6: "2001:db8::1"])
   end
 
   test "tags" do

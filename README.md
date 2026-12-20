@@ -69,7 +69,7 @@ and around them. Full-width dots and zero-width characters inside indicators are
 every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not return.
 
 In raw JSON, the escape sequences `\n`, `\r`, `\t` and `\u` with four digits, such as `\u201c`,
-separate words, and `\/` is a slash. They are not decoded: a URL ends at `\u0026`, an escaped `&`.
+separate words. Only `\/`, `\u0026` and `\u003d` are decoded, to `/`, `&` and `=`, so URLs are whole.
 The cost is that `CORP\nick.com` is read as `ick.com`.
 
 ## Rules against false positives
