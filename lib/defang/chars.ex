@@ -21,13 +21,18 @@ defmodule Defang.Chars do
 
   def word?(_char), do: false
 
-  @doc "Tells whether the span touches a word character on either side."
+  @doc """
+  Tells whether the span touches a word character on either side, or starts inside a
+  percent-encoded one: "%2Fevil.com" is not 2Fevil.com.
+  """
   @spec glued?(binary(), non_neg_integer(), pos_integer()) :: boolean()
   def glued?(text, start, length) do
-    <<before::binary-size(^start), _span::binary-size(^length), rest::binary>> = text
+    <<before::binary-size(^start), span::binary-size(^length), rest::binary>> = text
     # A UTF-8 character takes at most 4 bytes.
     tail = min(start, 4)
-    starts_with_word?(rest) or ends_with_word?(binary_part(before, start, -tail))
+
+    starts_with_word?(rest) or ends_with_word?(binary_part(before, start, -tail)) or
+      (String.ends_with?(before, "%") and span =~ ~r/\A[0-9A-F]{2}/i)
   end
 
   defp starts_with_word?(<<char::utf8, _::binary>>), do: word?(char)

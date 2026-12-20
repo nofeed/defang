@@ -106,6 +106,15 @@ defmodule DefangTest do
     end
   end
 
+  test "a percent sign that encodes nothing separates indicators" do
+    for value <- ["evil.com", "1.2.3.4", "::1"] do
+      assert [{_, ^value}] = found("LIKE '%#{value}%'")
+      assert found("%2F#{value}") == []
+    end
+
+    assert found("LIKE '%http://evil.com%'") == [url: "http://evil.com"]
+  end
+
   test "invalid UTF-8 separates indicators" do
     assert found(<<0xFF, "evil.com", 0xFE, 0xE2, "1.2.3.4", 0xC3>>) ==
              [domain: "evil.com", ipv4: "1.2.3.4"]
