@@ -19,9 +19,8 @@ defmodule Defang do
           | {:refang, boolean()}
           | {:nested, boolean()}
 
-  # Escape sequences of JSON strings that separate words, such as \n and \u003c.
-  # The at sign, \u0040, is the only other punctuation that is often escaped.
-  @escape ~S"\\[nrt]|\\u00[23][0-9A-Fa-f]|\\u0040"
+  # Escape sequences of JSON strings, such as \n and \u201c, which separate words.
+  @escape ~S"\\[nrt]|\\u[0-9A-Fa-f]{4}"
 
   @doc """
   Finds every indicator in `text`, in the order of the input.
@@ -29,8 +28,8 @@ defmodule Defang do
   ## Options
 
     * `:types` - the types to return. All by default.
-    * `:refang` - whether to recognise defanged indicators, full-width dots and
-      zero-width characters. Defaults to `true`.
+    * `:refang` - whether to recognise defanged indicators, full-width dots,
+      zero-width characters and the `\\/` of JSON. Defaults to `true`.
     * `:nested` - whether to also return indicators inside longer ones, such as
       the domain of a URL. Defaults to `false`, which returns only the longest
       of the requested types.
@@ -163,7 +162,7 @@ defmodule Defang do
 
   This replaces defanged punctuation wherever it is, not only in indicators.
   Between ASCII characters it also replaces full-width dots and removes
-  zero-width characters.
+  zero-width characters. `\\/`, a slash in JSON, becomes `/`.
   """
   @spec refang(binary()) :: binary()
   def refang(text) when is_binary(text), do: Refang.refang(text).text

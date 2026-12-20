@@ -68,8 +68,9 @@ and around them. Full-width dots and zero-width characters inside indicators are
 `defang/1` escapes every dot and at sign of an indicator, also in the path of a URL, and changes
 every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not return.
 
-In raw JSON, the escape sequences `\n`, `\r`, `\t` and those of ASCII punctuation, such as `\u003c`,
-separate words, and `\/` is a slash. The cost is that `CORP\nick.com` is read as `ick.com`.
+In raw JSON, the escape sequences `\n`, `\r`, `\t` and `\u` with four digits, such as `\u201c`,
+separate words, and `\/` is a slash. They are not decoded: a URL ends at `\u0026`, an escaped `&`.
+The cost is that `CORP\nick.com` is read as `ick.com`.
 
 ## Rules against false positives
 

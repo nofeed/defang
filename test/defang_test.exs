@@ -158,6 +158,25 @@ defmodule DefangTest do
         assert Defang.refang(defanged) == Defang.refang(text)
       end
     end
+
+    test "other characters, which many encoders escape, separate words" do
+      for escape <- ["\\u201c", "\\u00A0", "\\u2022", "\\ud83d\\udea8"],
+          value <- ["evil.com", "1.2.3.4", "bob@evil.com", "http://evil.com/a"] do
+        assert [{_, ^value}] = found(escape <> value <> escape)
+      end
+
+      assert found("caf\\u00e9.com") == []
+      assert Defang.defang("\\u201chttp://localhost") == "\\u201chxxp://localhost"
+    end
+  end
+
+  test "a percent sign that encodes nothing separates indicators" do
+    for value <- ["evil.com", "1.2.3.4", "::1"] do
+      assert [{_, ^value}] = found("LIKE '%#{value}%'")
+      assert found("%2F#{value}") == []
+    end
+
+    assert found("LIKE '%http://evil.com%'") == [url: "http://evil.com"]
   end
 
   test "invalid UTF-8 separates indicators" do
