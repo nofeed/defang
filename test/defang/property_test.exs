@@ -43,9 +43,15 @@ defmodule Defang.PropertyTest do
 
     check all pieces <- list_of(pieces, max_length: 30), max_runs: 2000 do
       text = IO.iodata_to_binary(pieces)
-      refute Defang.defang(text) =~ ~r/(?<![A-Za-z0-9])(https?|ftp):\/\//i
+      defanged = Defang.defang(text)
+      refute defanged =~ ~r/(?<![A-Za-z0-9])(https?|ftp):\/\//i
       all = Defang.extract(text, nested: true)
       outer = Defang.extract(text)
+
+      live = Defang.extract(defanged, types: [:domain, :email, :url], refang: false, nested: true)
+
+      for match <- live,
+          do: refute({match.type, match.value} in Enum.map(outer, &{&1.type, &1.value}))
 
       for match <- all do
         assert binary_part(text, match.start, match.length) == match.raw

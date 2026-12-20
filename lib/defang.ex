@@ -14,6 +14,9 @@ defmodule Defang do
 
   alias Defang.{Chars, Match, Refang, Type}
 
+  @modules [Type.URL, Type.Email, Type.Domain, Type.IPv4, Type.IPv6, Type.Hash]
+  @types Enum.flat_map(@modules, & &1.types())
+
   @type option ::
           {:types, [Match.type()]}
           | {:refang, boolean()}
@@ -35,6 +38,9 @@ defmodule Defang do
       of the requested types.
 
   Raises `ArgumentError` if an option is not valid.
+
+  Dense input is several times slower than ordinary text, so limit the size of untrusted
+  input and run this with a timeout.
 
   ## Examples
 
@@ -58,65 +64,63 @@ defmodule Defang do
     words = Regex.replace(~r/(?<!\\)(?:#{@escape})/, source.text, blank)
 
     matches =
-      for module <- Type.modules(),
-          {start, length} <- module.candidates(words),
-          not Chars.glued?(words, start, length),
-          <<before::binary-size(^start), candidate::binary-size(^length), _::binary>> =
-            words,
-          {type, value, extra} <- [module.parse(candidate, before)] do
+      for module <- @modules,
+          {start, {type, value, length, extra}} <- module.matches(words),
+          not Chars.glued?(words, start, length) do
         {start, length, defanged} = Refang.locate(source, start, length)
-        raw = binary_part(text, start, length)
 
-        struct!(
-          %Match{
-            type: type,
-            value: value,
-            raw: raw,
-            start: start,
-            length: length,
-            defanged: defanged
-          },
-          extra
-        )
+        match = %Match{
+          type: type,
+          value: value,
+          raw: binary_part(text, start, length),
+          start: start,
+          length: length,
+          defanged: defanged,
+          confidence: Keyword.get(extra, :confidence, :high),
+          tags: Keyword.get(extra, :tags, [])
+        }
+
+        {match, extra[:host]}
       end
 
     matches
-    |> Enum.sort_by(&{&1.start, -&1.length})
+    |> Enum.sort_by(fn {match, _host} -> {match.start, -match.length} end)
     |> resolve_ambiguous({0, nil})
     |> Enum.filter(&(&1.type in opts[:types]))
     |> select(opts[:nested])
   end
 
   defp validate!(opts) do
-    opts = Keyword.validate!(opts, types: Type.types(), refang: true, nested: false)
+    opts = Keyword.validate!(opts, types: @types, refang: true, nested: false)
 
     for key <- [:refang, :nested], not is_boolean(opts[key]) do
       raise ArgumentError, "expected #{inspect(key)} to be a boolean, got: #{inspect(opts[key])}"
     end
 
-    if not is_list(opts[:types]) or Enum.any?(opts[:types], &(&1 not in Type.types())) do
+    if not is_list(opts[:types]) or Enum.any?(opts[:types], &(&1 not in @types)) do
       raise ArgumentError,
-            "expected :types to be a list of #{inspect(Type.types())}, got: #{inspect(opts[:types])}"
+            "expected :types to be a list of #{inspect(@types)}, got: #{inspect(opts[:types])}"
     end
 
     opts
   end
 
-  # A name that was defanged, or is the host of a URL, is not a file name. `url` is
-  # the {end, host} of the last URL.
-  defp resolve_ambiguous([%Match{type: :url} = match | matches], _url),
-    do: [
-      match
-      | resolve_ambiguous(matches, {match.start + match.length, Type.URL.host(match.value)})
-    ]
+  # A name that was defanged, or is the host of a URL, is not a file name. Only URLs
+  # come with a host. `url` is the {end, host} of the last one.
+  defp resolve_ambiguous([{match, nil} | matches], {url_end, host} = url) do
+    domain? = match.defanged or (match.start < url_end and match.value == host)
 
-  defp resolve_ambiguous([%Match{tags: [:ambiguous]} = match | matches], {url_end, host} = url) do
-    host? = match.start < url_end and match.value == host
-    tags = if match.defanged or host?, do: [], else: match.tags
-    [%{match | tags: tags} | resolve_ambiguous(matches, url)]
+    match =
+      if :ambiguous in match.tags and domain?,
+        do: %{match | tags: List.delete(match.tags, :ambiguous)},
+        else: match
+
+    [match | resolve_ambiguous(matches, url)]
   end
 
-  defp resolve_ambiguous([match | matches], url), do: [match | resolve_ambiguous(matches, url)]
+  defp resolve_ambiguous([{match, host} | matches], _url),
+    do: [match | resolve_ambiguous(matches, {match.start + match.length, host})]
+
   defp resolve_ambiguous([], _url), do: []
 
   defp select(matches, true), do: matches
@@ -183,21 +187,27 @@ defmodule Defang do
   """
   @spec defang(binary()) :: binary()
   def defang(text) when is_binary(text) do
+    # What refanging hides is escaped too: without a zero-width space after it, a domain
+    # can be glued to the next word.
+    defanged = text |> escape(refang: true) |> escape(refang: false)
+
+    Regex.replace(
+      ~r/(?:(?<![A-Za-z0-9])|(?<=#{@escape}))(?:https?|ftp)(?=:\\?\/\\?\/)/i,
+      defanged,
+      &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
+    )
+  end
+
+  defp escape(text, opts) do
     {parts, position} =
       text
-      |> extract()
+      |> extract(opts)
       |> Enum.map_reduce(0, fn match, position ->
         between = binary_part(text, position, match.start - position)
         raw = match.raw |> refang() |> String.replace([".", "@"], &"[#{&1}]")
         {[between, raw], match.start + match.length}
       end)
 
-    defanged = [parts, binary_part(text, position, byte_size(text) - position)]
-
-    Regex.replace(
-      ~r/(?:(?<![A-Za-z0-9])|(?<=#{@escape}))(?:https?|ftp)(?=:\\?\/\\?\/)/i,
-      IO.iodata_to_binary(defanged),
-      &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
-    )
+    IO.iodata_to_binary([parts, binary_part(text, position, byte_size(text) - position)])
   end
 end

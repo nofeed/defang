@@ -128,4 +128,64 @@ defmodule Defang.Type.IPTest do
     assert Defang.IP.classify({0, 0, 0, 0, 0, 0, 0, 0}) == [:reserved]
     assert tags("10.0.0.0/8") == [:private]
   end
+
+  test "IPv6 addresses are written as in RFC 5952" do
+    for {text, value} <- [
+          # Sections 1, 2 and 4.
+          {"2001:db8:0:0:1:0:0:1", "2001:db8::1:0:0:1"},
+          {"2001:0db8:0:0:1:0:0:1", "2001:db8::1:0:0:1"},
+          {"2001:db8::1:0:0:1", "2001:db8::1:0:0:1"},
+          {"2001:db8::0:1:0:0:1", "2001:db8::1:0:0:1"},
+          {"2001:0db8::1:0:0:1", "2001:db8::1:0:0:1"},
+          {"2001:db8:0:0:1::1", "2001:db8::1:0:0:1"},
+          {"2001:db8:0000:0:1::1", "2001:db8::1:0:0:1"},
+          {"2001:DB8:0:0:1::1", "2001:db8::1:0:0:1"},
+          {"2001:db8:aaaa:bbbb:cccc:dddd:eeee:0001", "2001:db8:aaaa:bbbb:cccc:dddd:eeee:1"},
+          {"2001:db8:aaaa:bbbb:cccc:dddd::1", "2001:db8:aaaa:bbbb:cccc:dddd:0:1"},
+          {"2001:db8:0:0:0::1", "2001:db8::1"},
+          {"2001:db8:0:0::1", "2001:db8::1"},
+          {"2001:db8:0::1", "2001:db8::1"},
+          {"2001:db8::aaaa:0:0:1", "2001:db8::aaaa:0:0:1"},
+          {"2001:db8:0:0:aaaa::1", "2001:db8::aaaa:0:0:1"},
+          {"2001:db8:aaaa:bbbb:cccc:dddd:eeee:AAAA", "2001:db8:aaaa:bbbb:cccc:dddd:eeee:aaaa"},
+          {"2001:db8::0:1", "2001:db8::1"},
+          {"2001:db8:0:0:0:0:2:1", "2001:db8::2:1"},
+          {"2001:db8::1:1:1:1:1", "2001:db8:0:1:1:1:1:1"},
+          {"2001:0:0:1:0:0:0:1", "2001:0:0:1::1"},
+          # Section 5.
+          {"::ffff:192.0.2.1", "::ffff:192.0.2.1"},
+          {"0:0:0:0:0:ffff:192.0.2.1", "::ffff:192.0.2.1"},
+          {"::ffff:c000:0201", "::ffff:192.0.2.1"},
+          # Zeros at either end, and addresses that are not IPv4-mapped.
+          {"1:0:0:0:0:0:0:0", "1::"},
+          {"::1:2", "::1:2"},
+          {"::102:304", "::102:304"},
+          {"::1.2.3.4", "::102:304"},
+          {"::ffff:1", "::ffff:1"},
+          {"::ffff:0:1", "::ffff:0.0.0.1"},
+          {"64:ff9b::1.2.3.4", "64:ff9b::102:304"}
+        ] do
+      assert found(text) == [ipv6: value], text
+    end
+
+    assert found("::1:0/112") == [ipv6_cidr: "::1:0/112"]
+  end
+
+  test "tags of addresses that embed another, and of other special blocks" do
+    for {address, tags} <- [
+          {"64:ff9b::10.0.0.1", [:private]},
+          {"64:ff9b::7f00:1", [:loopback]},
+          {"64:ff9b::8.8.8.8", []},
+          {"64:ff9b:1::1", []},
+          {"::1:2", [:reserved]},
+          {"::ffff:1", [:reserved]},
+          {"2001:2::1", [:reserved]},
+          {"2001:2:1::1", []},
+          {"192.88.99.1", [:reserved]},
+          {"192.88.98.1", []},
+          {"100.64.0.1", [:reserved]}
+        ] do
+      assert tags(address) == tags, address
+    end
+  end
 end

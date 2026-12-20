@@ -26,7 +26,7 @@ defmodule Defang.Refang do
 
   defguardp is_t_or_x(char) when char in ~c"tTxX"
 
-  @doc "Treats the text as it is."
+  # Treats the text as it is.
   @spec identity(binary()) :: t()
   def identity(text), do: %__MODULE__{text: text, edits: {}}
 
@@ -159,16 +159,14 @@ defmodule Defang.Refang do
   defp skip_blanks(<<char, rest::binary>>) when is_blank(char), do: skip_blanks(rest)
   defp skip_blanks(text), do: text
 
-  @doc """
-  Finds the input bytes behind a span of the refanged text, and whether they
-  were defanged.
-  """
+  # Finds the input bytes behind a span of the refanged text, and whether they were
+  # defanged.
   @spec locate(t(), non_neg_integer(), pos_integer()) ::
           {start :: non_neg_integer(), length :: pos_integer(), defanged? :: boolean()}
   def locate(%__MODULE__{edits: edits}, start, length) do
     last = start + length - 1
     first_edit = last_edit_until(edits, start, 0, tuple_size(edits))
-    last_edit = last_edit_until(edits, last, 0, tuple_size(edits))
+    last_edit = next_edits_until(edits, last, first_edit)
 
     {from, _} = origin(edits, first_edit, start)
     {_, to} = origin(edits, last_edit, last)
@@ -206,4 +204,11 @@ defmodule Defang.Refang do
       do: last_edit_until(edits, at, middle + 1, high),
       else: last_edit_until(edits, at, low, middle)
   end
+
+  # The same from an earlier edit. Few edits are in one span.
+  defp next_edits_until(edits, at, index)
+       when index + 1 < tuple_size(edits) and elem(elem(edits, index + 1), 0) <= at,
+       do: next_edits_until(edits, at, index + 1)
+
+  defp next_edits_until(_edits, _at, index), do: index
 end

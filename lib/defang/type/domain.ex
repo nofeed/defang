@@ -2,7 +2,7 @@ defmodule Defang.Type.Domain do
   @moduledoc false
   @behaviour Defang.Type
 
-  alias Defang.TLD
+  alias Defang.{TLD, Type}
 
   import Defang.Chars, only: [is_alnum: 1]
 
@@ -22,26 +22,43 @@ defmodule Defang.Type.Domain do
   end
 
   @impl true
-  def candidates(text) do
+  def matches(text) do
     ~r/(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]-)#{source()}/
     |> Regex.scan(text, return: :index)
     |> List.flatten()
+    |> Type.parse_all(text, &parse/2)
   end
 
-  @impl true
+  # The longest domain that the candidate starts with: evil.com in "evil.com.Then".
+  # No prefix with a label that is too long is valid, so the rest is cut first, and
+  # each step after that looks at two labels.
+  @spec parse(binary(), binary()) :: Type.parsed() | :error
   def parse(candidate, _before) do
-    domain = String.downcase(candidate, :ascii)
-    [tld, name | subdomains] = domain |> :binary.split(".", [:global]) |> Enum.reverse()
+    labels =
+      candidate |> :binary.split(".", [:global]) |> Enum.take_while(&(byte_size(&1) <= 63))
 
-    if byte_size(domain) <= 253 and registrable?(name, tld) and
-         Enum.all?([name | subdomains], &(byte_size(&1) <= 63)),
-       do: {:domain, domain, tags: tags(tld)},
-       else: :error
+    size = Enum.reduce(labels, -1, &(byte_size(&1) + 1 + &2))
+    longest(Enum.reverse(labels), size, candidate)
   end
+
+  defp longest([last, name | labels], size, candidate) do
+    tld = String.downcase(last, :ascii)
+
+    if size <= 253 and registrable?(name, tld) do
+      domain = candidate |> binary_part(0, size) |> String.downcase(:ascii)
+      {:domain, domain, size, tags: tags(tld)}
+    else
+      longest([name | labels], size - byte_size(last) - 1, candidate)
+    end
+  end
+
+  defp longest(_labels, _size, _candidate), do: :error
 
   # Not in the IANA list, because it is not in the DNS. The name encodes the key of the
   # service in base 32: 56 characters, or 16 in the old version.
-  defp registrable?(name, "onion"), do: byte_size(name) in [16, 56] and base32?(name)
+  defp registrable?(name, "onion"),
+    do: byte_size(name) in [16, 56] and name |> String.downcase(:ascii) |> base32?()
+
   defp registrable?(name, tld), do: TLD.valid?(tld) and no_underscore?(name)
 
   defp base32?(<<char, rest::binary>>) when char in ?a..?z or char in ?2..?7, do: base32?(rest)

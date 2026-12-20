@@ -112,4 +112,35 @@ defmodule Defang.Type.URLTest do
     assert found("http://evil.com:99999/") == [domain: "evil.com"]
     assert found("gopher://evil.com/") == [domain: "evil.com"]
   end
+
+  test "what follows the host does not hide it" do
+    for {text, value} <- [
+          {"http://evil.com.Then/a", "http://evil.com"},
+          {"http://bob@Evil.com.badtld:80/a", "http://bob@evil.com"},
+          {"http://evil.com.x?http://a.com", "http://evil.com"}
+        ] do
+      assert [%{type: :url, value: ^value, start: 1} = match | _] = Defang.extract("(" <> text)
+      assert match.length == byte_size(value)
+    end
+
+    assert found("http://evil.com.x/http://a.com/b") ==
+             [url: "http://evil.com", url: "http://a.com/b"]
+  end
+
+  test "an empty port" do
+    for rest <- ["/path", "?a=b", "#c"], host <- ["evil.com", "1.2.3.4", "[fe80::1]"] do
+      raw = "http://#{host}:#{rest}"
+      value = "http://#{host}#{rest}"
+      assert [%{type: :url, raw: ^raw, value: ^value}] = Defang.extract(raw)
+    end
+
+    # Here the colon is punctuation.
+    assert [%{raw: "http://evil.com"}] = Defang.extract("at http://evil.com: it")
+    assert [%{raw: "http://evil.com"}] = Defang.extract("http://evil.com:")
+  end
+
+  test "IPv6 hosts are written as IPv6 addresses are" do
+    assert found("http://[::1:2]/") == [url: "http://[::1:2]/"]
+    assert found("http://[0:0:0:0:0:FFFF:0102:0304]/") == [url: "http://[::ffff:1.2.3.4]/"]
+  end
 end

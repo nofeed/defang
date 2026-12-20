@@ -10,39 +10,58 @@ defmodule Defang.Type.URL do
   @impl true
   def types, do: [:url]
 
-  # What comes before the last at sign is the userinfo, as in browsers.
-  @impl true
-  def candidates(text) do
-    ~r/(?<![A-Za-z0-9_])(?:https?|ftp):\/\/(?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+(?:\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)(?::[0-9]++)?+(?!%[0-9A-F]{2})/i
-    |> Regex.scan(text, return: :index)
-    |> List.flatten()
-    |> valid(text)
-    |> complete(text, 0)
-  end
-
+  # What comes before the last at sign is the userinfo, as in browsers. The groups
+  # are the scheme, the userinfo, the host and the port, which can be empty.
+  #
   # Tail-recursive on purpose. Parsing an invalid IP address raises inside `:inet`,
-  # and the runtime may walk the whole stack for the stack trace. `Enum.filter/2`
-  # has a frame there for every URL, which makes the time quadratic.
-  defp valid(spans, text) do
-    spans
-    |> Enum.reduce([], fn {start, length} = span, valid ->
-      if parse(binary_part(text, start, length), "") == :error, do: valid, else: [span | valid]
+  # and the runtime may walk the whole stack for the stack trace. A frame there for
+  # every URL would make the time quadratic.
+  @impl true
+  def matches(text) do
+    ~r/(?<![A-Za-z0-9_])(https?|ftp):\/\/((?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+)(\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)((?>:[0-9]++|:(?=[\/?#])|))(?!%[0-9A-F]{2})/i
+    |> Regex.scan(text, return: :index)
+    |> Enum.reduce({[], 0}, fn [{start, _length} | _] = spans, {found, previous_end} ->
+      # URLs inside the previous one are skipped.
+      with true <- start >= previous_end, {parsed, size} <- parse(spans, text) do
+        {[{start, parsed} | found], start + size}
+      else
+        _ -> {found, previous_end}
+      end
     end)
+    |> elem(0)
     |> Enum.reverse()
   end
 
-  # Adds what follows the authority. URLs inside the previous one are skipped.
-  defp complete([{start, _length} | spans], text, previous_end) when start < previous_end,
-    do: complete(spans, text, previous_end)
+  # The URL, and the size of the text to skip. A host can be only the start of the
+  # labels, and then the URL ends there: "http://evil.com.Then/x".
+  defp parse([{start, length} | groups], text) do
+    [scheme, userinfo, host, port] = for {at, size} <- groups, do: binary_part(text, at, size)
+    # The final dot of a fully qualified name.
+    host = String.replace_suffix(host, ".", "")
 
-  defp complete([{start, length} | spans], text, _previous_end) do
-    <<_::binary-size(^start), _::binary-size(^length), rest::binary>> = text
-    length = length + path_size(rest)
-    url = text |> binary_part(start, length) |> trim()
-    [{start, byte_size(url)} | complete(spans, text, start + length)]
+    with {value, size, tags} <- parse_host(host) do
+      origin = "#{String.downcase(scheme, :ascii)}://#{userinfo}#{value}"
+      extra = [tags: tags, host: value]
+
+      cond do
+        size < byte_size(host) ->
+          size = byte_size(scheme) + 3 + byte_size(userinfo) + size
+          {{:url, origin, size, extra}, size}
+
+        port?(port) ->
+          rest = binary_part(text, start + length, byte_size(text) - start - length)
+          size = length + path_size(rest)
+          url = text |> binary_part(start, size) |> trim()
+          path = binary_part(url, byte_size(url), -max(byte_size(url) - length, 0))
+
+          {{:url, "#{origin}#{String.replace_suffix(port, ":", "")}#{path}", byte_size(url),
+            extra}, size}
+
+        true ->
+          :error
+      end
+    end
   end
-
-  defp complete([], _text, _previous_end), do: []
 
   defp path_size(<<char, _::binary>> = rest) when char in ~c"/?#", do: path_size(rest, 0)
   defp path_size(_rest), do: 0
@@ -81,65 +100,23 @@ defmodule Defang.Type.URL do
     end
   end
 
-  @impl true
-  def parse(candidate, _before) do
-    {scheme, authority, rest} = split(candidate)
-    {userinfo, host, port} = split_authority(authority)
-
-    with {host, tags} <- parse_host(host), true <- port?(port) do
-      {:url, "#{String.downcase(scheme, :ascii)}://#{userinfo}#{host}#{port}#{rest}", tags: tags}
-    else
-      _ -> :error
-    end
-  end
-
-  @doc "Splits a URL into scheme, authority and the rest, without `://`."
-  @spec split(String.t()) :: {String.t(), String.t(), String.t()}
-  def split(url) do
-    [scheme, rest] = :binary.split(url, "://")
-
-    case :binary.match(rest, ["/", "?", "#"]) do
-      {at, 1} ->
-        <<authority::binary-size(^at), rest::binary>> = rest
-        {scheme, authority, rest}
-
-      :nomatch ->
-        {scheme, rest, ""}
-    end
-  end
-
-  @doc "The host of a URL."
-  @spec host(String.t()) :: String.t()
-  def host(url) do
-    {_scheme, authority, _rest} = split(url)
-    {_userinfo, host, _port} = split_authority(authority)
-    host
-  end
-
-  # The userinfo keeps its "@" and the port its ":".
-  defp split_authority(authority) do
-    [_, userinfo, host, port] =
-      Regex.run(~r/\A(.*@)?(\[[^\]]*\]|[^:]*)(.*)\z/s, authority)
-
-    {userinfo, host, port}
-  end
-
-  # The tags are those of an IP address. A domain in a URL is not ambiguous.
-  defp parse_host("[" <> host) do
-    with {:address, value, tags} <- host |> String.trim_trailing("]") |> IP.parse(128),
-         do: {"[#{value}]", tags}
+  # The host, how much of the text it takes, and the tags of an IP address. A domain in
+  # a URL is not ambiguous.
+  defp parse_host("[" <> address = host) do
+    with {:address, value, tags} <- address |> String.trim_trailing("]") |> IP.parse(128),
+         do: {"[#{value}]", byte_size(host), tags}
   end
 
   defp parse_host(host) do
-    # The final dot of a fully qualified name.
-    host = String.replace_suffix(host, ".", "")
-
     case Domain.parse(host, "") do
-      {:domain, value, _tags} -> {value, []}
-      :error -> with {:ipv4, value, tags: tags} <- IPv4.parse(host, ""), do: {value, tags}
+      {:domain, value, size, _tags} ->
+        {value, size, []}
+
+      :error ->
+        with {:ipv4, value, size, tags: tags} <- IPv4.parse(host, ""), do: {value, size, tags}
     end
   end
 
-  defp port?(""), do: true
-  defp port?(":" <> digits), do: String.to_integer(digits) <= 65_535
+  defp port?(":" <> digits) when digits != "", do: String.to_integer(digits) <= 65_535
+  defp port?(_empty), do: true
 end

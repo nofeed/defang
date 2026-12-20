@@ -15,7 +15,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.1.0"}
+    {:defang, "~> 0.1.1"}
   ]
 end
 ```
@@ -68,6 +68,9 @@ and around them. Full-width dots and zero-width characters inside indicators are
 `defang/1` escapes every dot and at sign of an indicator, also in the path of a URL, and changes
 every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not return.
 
+`refang/1` also changes prose: `Meet (at) noon` becomes `Meet@noon`. Use it on indicators, not to
+show somebody's text.
+
 In raw JSON, the escape sequences `\n`, `\r`, `\t` and `\u` with four digits, such as `\u201c`,
 separate words. Only `\/`, `\u0026` and `\u003d` are decoded, to `/`, `&` and `=`, so URLs are whole.
 The cost is that `CORP\nick.com` is read as `ick.com`.
@@ -84,6 +87,10 @@ caller decides.
   is also a common file extension, as in `setup.sh`, the domain is tagged `:ambiguous`, unless it
   was defanged or is the host of a URL. These TLDs are `cab`, `inc`, `md`, `mov`, `pm`, `ps`,
   `pub`, `py`, `rs`, `sh`, `so` and `zip`.
+- **What follows a domain does not hide it.** If dotted words are not a domain as a whole, the longest
+  valid start is: `evil.com` in `evil.com.Then`, also in email addresses and URLs. The cost is that
+  other dotted names can start with a domain, such as `java.util.io` in `java.util.io.File` and
+  `dc01.network` in `dc01.network.local`.
 - **Onion services** need a name of 56 characters, or 16 in the old version.
 - **URLs** need a host that is a valid domain or IP address. As in browsers, it is what follows the
   last `@`: the host of `http://a@google.com@evil.com` is `evil.com`.
@@ -95,7 +102,8 @@ caller decides.
   hardware address or a fingerprint.
 - **Hashes** are whole runs of hexadecimal digits. Their confidence is `:low` unless the nearest
   label in the 64 bytes before them, on the same line, names the algorithm or says `hash`,
-  `checksum` or `digest`.
+  `checksum` or `digest`. Labels start a word, as in `file_md5` and `fileHash`, so `rehash`,
+  `hashtag` and `cmd5` are not labels.
 
 ## Limitations
 
@@ -107,9 +115,18 @@ caller decides.
 
 ## Performance
 
-1 MB of mixed text with 15,936 indicators takes 0.35 seconds, and 1 MB of prose without any
-0.21 seconds (Apple M2, Elixir 1.20.5, OTP 29). Run `mix run bench/extract.exs` to measure it.
-Time grows in proportion to the size of the text, also for text made to be slow.
+| 1 MB of | `extract/1` |
+|---|---|
+| prose, without indicators | 0.18 s |
+| mixed text, with 15,936 indicators | 0.29 s |
+| `a.b `, repeated: 250,000 invalid domains | 0.41 s |
+| `hxxp://a.sh `, repeated: 83,333 URLs | 0.81 s |
+
+These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29. Run `mix run bench/extract.exs` to
+measure them. Time grows in proportion to the size of the text, also for text made to be slow.
+
+Densely packed URLs are the worst case, and 1 MB of them also takes 190 MB of memory. For untrusted
+input, limit the size and run the extraction with a timeout.
 
 ## Roadmap
 

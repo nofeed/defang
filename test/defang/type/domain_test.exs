@@ -92,4 +92,25 @@ defmodule Defang.Type.DomainTest do
 
     for tld <- ~w(com app cc pl), do: refute(Defang.TLD.file_extension?(tld))
   end
+
+  test "what follows a domain does not hide it" do
+    for {text, value} <- [
+          {"Contacted evil.com.Then it exited", "evil.com"},
+          {"www.evil.com.badtld", "www.evil.com"},
+          {"evil.com.x.y.z", "evil.com"},
+          # The longest one, not the first.
+          {"evil.com.x.evil.net.Then", "evil.com.x.evil.net"},
+          {"evil.com.a_b.com", "evil.com"},
+          {"evil.com.xé", "evil.com"},
+          {"evil.com." <> String.duplicate("z", 64) <> ".com", "evil.com"},
+          {"evil.com." <> String.duplicate("abcdefg.", 32) <> "com", "evil.com"}
+        ] do
+      assert [%{type: :domain, value: ^value} = match] = Defang.extract(text)
+      assert {match.raw, match.length} == {value, byte_size(value)}
+    end
+
+    assert [%{raw: "evil[.]com", start: 4, length: 10}] = Defang.extract("see evil[.]com[.]Then")
+    assert Defang.defang("evil.com.Then") == "evil[.]com.Then"
+    assert found("1.2.3.4.5") == []
+  end
 end
