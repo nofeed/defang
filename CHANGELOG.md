@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Works with stix 0.4, with no change in behaviour. An indicator built from the text of
+  `Defang.Stix.pattern_text/1` passes the pattern check that stix 0.4 added.
+
 ## [0.2.1] - 2026-12-21
 
 ### Changed

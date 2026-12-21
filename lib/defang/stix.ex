@@ -115,7 +115,8 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     end
 
     @doc """
-    Like `pattern/1`, as text.
+    Like `pattern/1`, as text. stix 0.4 and later check the pattern of an
+    indicator when building it, and accept this text.
 
         iex> [match] = Defang.extract("hxxp://evil[.]com/it's")
         iex> Defang.Stix.pattern_text(match)

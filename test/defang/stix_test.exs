@@ -7,7 +7,7 @@ if Code.ensure_loaded?(Defang.Stix) do
     import Defang.Generators
     import Defang.Helpers
 
-    alias Stix.V21.{DomainName, EmailAddr, File, IPv4Addr, IPv6Addr, URL}
+    alias Stix.V21.{DomainName, EmailAddr, File, Indicator, IPv4Addr, IPv6Addr, URL}
 
     doctest Defang.Stix
 
@@ -190,6 +190,32 @@ if Code.ensure_loaded?(Defang.Stix) do
 
         # Backslashes are not found in URLs, and stix refuses them.
         assert {:error, %Stix.Error{}} = Defang.Stix.pattern(match(:url, "http://evil.com/a\\b"))
+      end
+
+      test "an indicator takes the text, which stix 0.4 and later parse" do
+        # The fixtures have no SHA-512 hash.
+        text =
+          Enum.map_join(~w(chat.txt edr_alert.json phishing.eml vendor_report.txt), &fixture/1) <>
+            " sha512 #{String.duplicate("a", 128)}"
+
+        matches =
+          for match <- Defang.extract(text), match.type not in [:ipv4_cidr, :ipv6_cidr], do: match
+
+        groups = matches |> Enum.group_by(& &1.type) |> Map.values()
+
+        assert length(groups) == 9
+
+        for matches <- [matches | groups] do
+          assert {:ok, pattern} = Defang.Stix.pattern_text(matches)
+
+          assert {:ok, _indicator} =
+                   Indicator.new(
+                     pattern: pattern,
+                     pattern_type: "stix",
+                     valid_from: ~U[2026-12-21 00:00:00Z],
+                     indicator_types: ["malicious-activity"]
+                   )
+        end
       end
 
       test "an empty list is an error" do
