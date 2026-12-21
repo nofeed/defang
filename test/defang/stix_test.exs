@@ -104,6 +104,24 @@ if Code.ensure_loaded?(Defang.Stix) do
         assert {[_, _], []} = Defang.Stix.observables([address, domain])
       end
 
+      test "the same as building each match on its own" do
+        texts = [
+          "evil.com https://evil.com/é 198.51.100.3 evil[.]com https://evil.com/é 198.51.100.3",
+          Enum.map_join(~w(chat.txt edr_alert.json phishing.eml vendor_report.txt), &fixture/1)
+        ]
+
+        for text <- texts, opts <- [[], [nested: true]] do
+          results =
+            for match <- Defang.extract(text, opts), do: {match, Defang.Stix.observable(match)}
+
+          objects = for {_match, {:ok, object}} <- results, do: object
+          refused = for {match, {:error, error}} <- results, do: {match, error}
+
+          assert Defang.Stix.observables(Defang.extract(text, opts)) ==
+                   {Enum.uniq_by(objects, & &1.id), refused}
+        end
+      end
+
       test "stix takes every indicator in the fixtures" do
         for name <- ~w(chat.txt edr_alert.json phishing.eml vendor_report.txt),
             text = fixture(name),
@@ -172,6 +190,11 @@ if Code.ensure_loaded?(Defang.Stix) do
 
         # Backslashes are not found in URLs, and stix refuses them.
         assert {:error, %Stix.Error{}} = Defang.Stix.pattern(match(:url, "http://evil.com/a\\b"))
+      end
+
+      test "an empty list is an error" do
+        assert Defang.Stix.pattern([]) == {:error, :empty}
+        assert Defang.Stix.pattern_text([]) == {:error, :empty}
       end
 
       property "the text reads back as the same pattern, or stix refuses a value" do

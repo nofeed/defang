@@ -7,6 +7,9 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
 
         {:stix, "~> 0.3"}
 
+    A project that adds stix after defang was compiled has to compile defang
+    again, with `mix deps.compile defang --force`.
+
     | `match.type` | STIX object |
     |---|---|
     | `:ipv4`, `:ipv4_cidr` | `ipv4-addr` |
@@ -71,7 +74,9 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     """
     @spec observables([Match.t()]) :: {[observable()], [{Match.t(), Stix.Error.t()}]}
     def observables(matches) do
-      results = Enum.map(matches, &{&1, observable(&1)})
+      # The same type and value always give the same object, or the same error.
+      built = Map.new(Defang.unique(matches), &{{&1.type, &1.value}, observable(&1)})
+      results = Enum.map(matches, &{&1, built[{&1.type, &1.value}]})
       objects = for {_match, {:ok, object}} <- results, do: object
 
       {Enum.uniq_by(objects, & &1.id),
@@ -91,19 +96,19 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     with that network as its value, not the addresses in it. So is a match whose
     object stix refuses, as `observable/1` returns it. With several matches, the
     first error is returned: filter the matches first, or see which fail with
-    `observables/1`.
+    `observables/1`. An empty list is the error `:empty`.
 
     It does not build an indicator, which needs a producer, a start date and a
     policy for what is worth indicating.
     """
-    @spec pattern(Match.t() | [Match.t(), ...]) ::
-            {:ok, Stix.Pattern.t()} | {:error, Stix.Error.t() | {:unsupported, :cidr}}
+    @spec pattern(Match.t() | [Match.t()]) ::
+            {:ok, Stix.Pattern.t()} | {:error, Stix.Error.t() | {:unsupported, :cidr} | :empty}
     def pattern(%Match{} = match), do: pattern([match])
+    def pattern([]), do: {:error, :empty}
 
-    def pattern([_ | _] = matches) do
-      with {:ok, comparisons} <- comparisons(matches) do
-        [first | rest] =
-          comparisons |> Enum.reverse() |> Enum.uniq() |> Enum.map(&{:observation, &1})
+    def pattern(matches) do
+      with {:ok, comparisons} <- comparisons(Defang.unique(matches)) do
+        [first | rest] = comparisons |> Enum.reverse() |> Enum.map(&{:observation, &1})
 
         {:ok, Enum.reduce(rest, first, &{:or, &2, &1})}
       end
@@ -116,8 +121,8 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
         iex> Defang.Stix.pattern_text(match)
         {:ok, "[url:value = 'http://evil.com/it\\\\'s']"}
     """
-    @spec pattern_text(Match.t() | [Match.t(), ...]) ::
-            {:ok, String.t()} | {:error, Stix.Error.t() | {:unsupported, :cidr}}
+    @spec pattern_text(Match.t() | [Match.t()]) ::
+            {:ok, String.t()} | {:error, Stix.Error.t() | {:unsupported, :cidr} | :empty}
     def pattern_text(matches) do
       with {:ok, pattern} <- pattern(matches), do: {:ok, Stix.Pattern.encode(pattern)}
     end

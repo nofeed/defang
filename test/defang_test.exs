@@ -228,6 +228,15 @@ defmodule DefangTest do
     end
   end
 
+  test "the prefix of an IPv6 network is not the start of an IPv4 address" do
+    for text <- ["fe80::1/1.2.3.4", ~S(fe80::1\/1.2.3.4)] do
+      assert found(text) == [ipv6: "fe80::1", ipv4: "1.2.3.4"]
+      assert Defang.defang(text) =~ "1[.]2[.]3[.]4"
+    end
+
+    assert found("fe80::/10.") == [ipv6_cidr: "fe80::/10"]
+  end
+
   test "unique/1 tells types apart" do
     matches = Defang.extract("evil.com http://evil.com evil[.]com HTTP://EVIL.COM", nested: true)
     assert [%{type: :domain, start: 0}, %{type: :url, start: 9}] = Defang.unique(matches)
@@ -270,6 +279,9 @@ defmodule DefangTest do
       text = "evil.com\u200Bhttp://evil.com"
       assert Defang.defang(text) == "evil[.]com\u200Bhxxp://evil[.]com"
       assert text |> Defang.defang() |> Defang.refang() == Defang.refang(text)
+
+      # Refanging glues words without removing anything: hxxp.1.2.3.4 is one name.
+      assert Defang.defang("hxxp[.]1.2.3.4") == "hxxp[.]1[.]2[.]3[.]4"
     end
 
     test "completes and normalises what was already defanged" do
