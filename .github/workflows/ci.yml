@@ -11,6 +11,25 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: every check with the locked stix
+            run: devenv test
+          # stix is optional: defang compiles and works without it.
+          - name: without stix
+            run: >-
+              devenv shell -- bash -euc 'mix deps.get &&
+              MIX_ENV=test mix compile --no-optional-deps --warnings-as-errors &&
+              MIX_ENV=test mix test --no-compile --no-deps-check --warnings-as-errors'
+          # The oldest stix that mix.exs accepts.
+          - name: with stix 0.3.0
+            run: >-
+              devenv shell -- bash -euc 'sed -i "s/{:stix, \"~> 0.3\"/{:stix, \"0.3.0\"/" mix.exs &&
+              grep -q "{:stix, \"0.3.0\"" mix.exs && mix deps.unlock stix && mix deps.get &&
+              mix test test/defang/stix_test.exs --warnings-as-errors'
+    name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v5
       - uses: cachix/install-nix-action@v31
@@ -25,6 +44,5 @@ jobs:
             deps
             _build
             priv/plts
-          key: ${{ runner.os }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'mix.lock') }}
-      - name: Run every check
-        run: devenv test
+          key: ${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'mix.lock') }}
+      - run: ${{ matrix.run }}

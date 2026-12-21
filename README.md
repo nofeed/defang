@@ -3,10 +3,11 @@
 Finds indicators of compromise (IOCs) in any text, defanged or not: phishing emails, alerts,
 vendor reports, chat logs. It also refangs and defangs text.
 
-Version 0.1 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, and
-MD5, SHA-1, SHA-256 and SHA-512 hashes.
+Version 0.2 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, and
+MD5, SHA-1, SHA-256 and SHA-512 hashes. It can turn them into STIX 2.1 objects and patterns.
 
-Requires Elixir 1.20 or later. It has no runtime dependencies.
+Requires Elixir 1.20 or later. It has no runtime dependencies: the STIX mapping needs
+[stix](https://hex.pm/packages/stix), which is optional.
 
 ## Installation
 
@@ -15,7 +16,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.1.1"}
+    {:defang, "~> 0.2.0"}
   ]
 end
 ```
@@ -52,6 +53,45 @@ and value.
 
 `start` and `length` are bytes of the original text. `Defang.Match.char_range/2` converts them
 to UTF-16 code units, for JavaScript.
+
+## STIX
+
+`Defang.Stix` turns matches into STIX 2.1 cyber-observables and patterns. It needs stix, which
+defang does not install: add it next to defang.
+
+```elixir
+{:stix, "~> 0.3"}
+```
+
+```elixir
+matches = Defang.extract("Beacons to 198.51.100[.]3 and evil[.]com")
+
+{objects, refused} = Defang.Stix.observables(matches)
+#=> {[%Stix.V21.IPv4Addr{value: "198.51.100.3", ...}, %Stix.V21.DomainName{value: "evil.com", ...}], []}
+
+Defang.Stix.pattern_text(matches)
+#=> {:ok, "[ipv4-addr:value = '198.51.100.3'] OR [domain-name:value = 'evil.com']"}
+```
+
+| `type` | STIX object | Pattern path |
+|---|---|---|
+| `:ipv4`, `:ipv4_cidr` | `ipv4-addr` | `ipv4-addr:value` |
+| `:ipv6`, `:ipv6_cidr` | `ipv6-addr` | `ipv6-addr:value` |
+| `:domain` | `domain-name` | `domain-name:value` |
+| `:url` | `url` | `url:value` |
+| `:email` | `email-addr` | `email-addr:value` |
+| `:md5`, `:sha1`, `:sha256`, `:sha512` | `file`, with one hash | `file:hashes.MD5`, `file:hashes.'SHA-1'` and so on |
+
+- Objects are built from the refanged `value`, so a defanged indicator gets the same identifier as
+  the live one. Identifiers are computed from the value, as STIX section 2.9 says.
+- Each hash is a file of its own: a text rarely shows that two hashes are of the same file. Tags,
+  confidence and relationships between objects are not mapped.
+- stix refuses some values that defang finds, such as URLs with `[` or a `%` that does not start an
+  escape. They are returned as errors, and values are never changed to pass.
+- A pattern has one observation for each value, joined by `OR`. Networks are refused: `=` matches
+  only an object whose value is that network, so they wait for `ISSUBSET` in stix 1.0.
+- Indicators are not built: they need a producer, a start date and a policy for what is worth
+  indicating.
 
 ## Defanged forms
 
@@ -129,6 +169,8 @@ caller decides.
 | `a.b `, repeated: 250,000 invalid domains | 0.42 s | 0.44 s |
 | `hxxp://a.sh `, repeated: 83,333 URLs | 0.94 s | 1.50 s |
 
+`Defang.Stix.observables/1` takes 0.27 s for the 15,936 indicators of the mixed text.
+
 These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by machine. Run
 `mix run bench/extract.exs` to measure them. Time grows in proportion to the size of the text, also
 for text made to be slow. `defang/1` reads the text twice if it has anything defanged.
@@ -139,10 +181,18 @@ the extraction with a timeout.
 
 ## Roadmap
 
-- **0.2**: CVE identifiers; optional mapping to STIX objects; autonomous systems, MAC addresses,
-  Bitcoin and Monero addresses, MITRE ATT&CK techniques, file names and paths, registry keys and
-  user agents; internationalised domains; allow and deny lists supplied by the caller.
-- **0.3**: streaming extraction for very large inputs.
+Extraction stays pure and without dependencies, and STIX stays optional. Behaviour changes are
+listed first in the changelog.
+
+- **0.3**: identifiers analysts paste: CVEs, MITRE ATT&CK techniques, autonomous systems, MAC
+  addresses, Bitcoin and Monero addresses. CVEs map to STIX vulnerabilities.
+- **0.4**: file names, Windows and Unix paths, registry keys and user agents, each with
+  confidence rules.
+- **0.5**: internationalised domains, and allow and deny lists supplied by the caller, which tag
+  matches and never drop them.
+- **0.6**: streaming extraction for very large inputs, in bounded memory.
+- **0.9**: release candidate: the API is frozen, and fuzzed against a corpus of real pastes.
+- **1.0**: stable. STIX patterns for networks.
 
 ## Development
 
