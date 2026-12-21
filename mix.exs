@@ -1,7 +1,7 @@
 defmodule Defang.MixProject do
   use Mix.Project
 
-  @version "0.1.1"
+  @version "0.2.0"
   @source_url "https://github.com/nofeed/defang"
 
   def project do
@@ -22,7 +22,7 @@ defmodule Defang.MixProject do
         source_ref: "v#{@version}",
         extras: ["README.md", "CHANGELOG.md", "LICENSE"]
       ],
-      dialyzer: [plt_local_path: "priv/plts", plt_add_apps: [:ex_unit, :inets, :mix]]
+      dialyzer: [plt_local_path: "priv/plts", plt_add_apps: [:ex_unit, :inets, :mix, :stix]]
     ]
   end
 
@@ -42,6 +42,7 @@ defmodule Defang.MixProject do
 
   defp deps do
     [
+      {:stix, "~> 0.3", optional: true},
       {:benchee, "~> 1.5", only: :dev, runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},

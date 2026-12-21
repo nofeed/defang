@@ -22,11 +22,15 @@
     '';
   };
 
+  # `devenv test` also runs this.
+  enterShell = ''
+    mix local.hex --force --if-missing
+    mix local.rebar --force --if-missing
+  '';
+
   # `devenv test` runs every check. CI runs the same command.
   enterTest = ''
     set -e
-    mix local.hex --force --if-missing
-    mix local.rebar --force --if-missing
     mix deps.get --check-locked
     mix hex.audit
     check-format

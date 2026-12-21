@@ -1,0 +1,196 @@
+# Only when stix is there: CI also compiles and tests without it.
+if Code.ensure_loaded?(Defang.Stix) do
+  defmodule Defang.StixTest do
+    use ExUnit.Case, async: true
+    use ExUnitProperties
+
+    import Defang.Generators
+    import Defang.Helpers
+
+    alias Stix.V21.{DomainName, EmailAddr, File, IPv4Addr, IPv6Addr, URL}
+
+    doctest Defang.Stix
+
+    @sha256 "ceafbfd424be2ca4a5f0402cae090dda2fb0526cf521b60b60077c0f622b285a"
+
+    defp one(text) do
+      [match] = Defang.extract(text)
+      match
+    end
+
+    defp match(type, value),
+      do: %Defang.Match{
+        type: type,
+        value: value,
+        raw: value,
+        start: 0,
+        length: 1,
+        defanged: false
+      }
+
+    describe "observable/1" do
+      test "maps each type, with the identifier stix gives the value" do
+        for {text, type, module, attributes} <- [
+              {"198.51.100.3", :ipv4, IPv4Addr, value: "198.51.100.3"},
+              {"198.51.100.0/24", :ipv4_cidr, IPv4Addr, value: "198.51.100.0/24"},
+              {"2001:DB8::1", :ipv6, IPv6Addr, value: "2001:db8::1"},
+              {"2001:db8::/32", :ipv6_cidr, IPv6Addr, value: "2001:db8::/32"},
+              {"::ffff:1.2.3.4", :ipv6, IPv6Addr, value: "::ffff:1.2.3.4"},
+              {"Evil.COM", :domain, DomainName, value: "evil.com"},
+              {"https://evil.com/Gate", :url, URL, value: "https://evil.com/Gate"},
+              {"Anna@evil.com", :email, EmailAddr, value: "Anna@evil.com"},
+              {"md5 #{String.duplicate("A", 32)}", :md5, File,
+               hashes: %{"MD5" => String.duplicate("a", 32)}},
+              {"sha1 #{String.duplicate("b", 40)}", :sha1, File,
+               hashes: %{"SHA-1" => String.duplicate("b", 40)}},
+              {"sha256 #{@sha256}", :sha256, File, hashes: %{"SHA-256" => @sha256}},
+              {"sha512 #{String.duplicate("c", 128)}", :sha512, File,
+               hashes: %{"SHA-512" => String.duplicate("c", 128)}}
+            ] do
+          assert %{type: ^type} = match = one(text)
+          assert {:ok, %^module{defanged: nil} = object} = Defang.Stix.observable(match)
+          assert {:ok, expected} = module.new(attributes)
+          assert object == expected
+        end
+      end
+
+      test "the identifiers of the examples in the STIX specification" do
+        for {text, id} <- [
+              {"198.51.100.3", "ipv4-addr--28bb3599-77cd-5a82-a950-b5bc3caf07c4"},
+              {"198.51.100.0/24", "ipv4-addr--1ea47840-aa39-5aa8-b4a2-cd203eb6662a"},
+              {"example.com", "domain-name--bedb4899-d24b-5401-bc86-8f6b4cc18ec7"},
+              {"https://example.com/research/index.html",
+               "url--47c3cf9a-5027-5bf0-997a-017c7edc7c55"},
+              {"john@example.com", "email-addr--7165e2a9-671f-585d-b1e1-ca59c671d934"},
+              {"sha256 #{@sha256}", "file--70221dbf-52fd-5377-9619-c0ce6b3ffc8c"}
+            ] do
+          assert {:ok, %{id: ^id}} = text |> one() |> Defang.Stix.observable()
+        end
+      end
+
+      test "a defanged indicator is the same object as the live one" do
+        assert {:ok, %URL{value: "http://evil.com/x"} = object} =
+                 "hxxp://evil[.]com/x" |> one() |> Defang.Stix.observable()
+
+        assert Defang.Stix.observable(one("http://evil.com/x")) == {:ok, object}
+      end
+
+      test "returns what stix refuses, without changing the value" do
+        assert {:error, %Stix.Error{path: ["value"]}} =
+                 "https://evil.com/é" |> one() |> Defang.Stix.observable()
+      end
+
+      property "objects survive encoding, or stix says why it refuses them" do
+        check all {_type, value} <- indicator(), max_runs: 300 do
+          for match <- Defang.extract(value) do
+            case Defang.Stix.observable(match) do
+              {:ok, object} -> assert object |> Stix.encode!() |> Stix.decode() == {:ok, object}
+              {:error, error} -> assert %Stix.Error{} = error
+            end
+          end
+        end
+      end
+    end
+
+    describe "observables/1" do
+      test "keeps the first of each object, and lists what stix refuses" do
+        text = "evil[.]com https://evil.com/é 198.51.100.3 evil.com"
+        [domain, url, address, _domain] = matches = Defang.extract(text)
+
+        assert {[%DomainName{value: "evil.com"}, %IPv4Addr{value: "198.51.100.3"}],
+                [{^url, %Stix.Error{}}]} = Defang.Stix.observables(matches)
+
+        assert Defang.Stix.observables([]) == {[], []}
+        assert {[_, _], []} = Defang.Stix.observables([address, domain])
+      end
+
+      test "stix takes every indicator in the fixtures" do
+        for name <- ~w(chat.txt edr_alert.json phishing.eml vendor_report.txt),
+            text = fixture(name),
+            opts <- [[], [nested: true]] do
+          matches = Defang.extract(text, opts)
+          assert {objects, []} = Defang.Stix.observables(matches)
+          assert length(objects) == matches |> Defang.unique() |> length()
+        end
+      end
+    end
+
+    describe "pattern/1 and pattern_text/1" do
+      test "the path of each type" do
+        for {text, expected} <- [
+              {"198.51.100.3", "[ipv4-addr:value = '198.51.100.3']"},
+              {"2001:db8::1", "[ipv6-addr:value = '2001:db8::1']"},
+              {"evil.com", "[domain-name:value = 'evil.com']"},
+              {"http://evil.com/a", "[url:value = 'http://evil.com/a']"},
+              {"a@evil.com", "[email-addr:value = 'a@evil.com']"},
+              {"md5 #{String.duplicate("a", 32)}",
+               "[file:hashes.MD5 = '#{String.duplicate("a", 32)}']"},
+              {"sha1 #{String.duplicate("a", 40)}",
+               "[file:hashes.'SHA-1' = '#{String.duplicate("a", 40)}']"},
+              {"sha256 #{@sha256}", "[file:hashes.'SHA-256' = '#{@sha256}']"},
+              {"sha512 #{String.duplicate("a", 128)}",
+               "[file:hashes.'SHA-512' = '#{String.duplicate("a", 128)}']"}
+            ] do
+          match = one(text)
+          assert Defang.Stix.pattern_text(match) == {:ok, expected}
+          assert Defang.Stix.pattern_text([match]) == {:ok, expected}
+        end
+      end
+
+      test "one observation for each value, in order, joined by OR" do
+        matches = Defang.extract("evil[.]com, sha256 #{@sha256}, 198.51.100.3 and evil.com")
+
+        assert Defang.Stix.pattern(matches) ==
+                 {:ok,
+                  {:or,
+                   {:or, {:observation, {:compare, {"domain-name", ["value"]}, :eq, "evil.com"}},
+                    {:observation, {:compare, {"file", ["hashes", "SHA-256"]}, :eq, @sha256}}},
+                   {:observation, {:compare, {"ipv4-addr", ["value"]}, :eq, "198.51.100.3"}}}}
+
+        assert Defang.Stix.pattern_text(matches) ==
+                 {:ok,
+                  "[domain-name:value = 'evil.com'] OR [file:hashes.'SHA-256' = '#{@sha256}'] " <>
+                    "OR [ipv4-addr:value = '198.51.100.3']"}
+      end
+
+      test "quotes are escaped by stix" do
+        assert Defang.Stix.pattern_text(one("hxxp://evil[.]com/it's")) ==
+                 {:ok, "[url:value = 'http://evil.com/it\\'s']"}
+      end
+
+      test "networks are refused, since = does not match the addresses in them" do
+        for text <- ["198.51.100.0/24", "2001:db8::/32", "evil.com 198.51.100.0/24"] do
+          matches = Defang.extract(text)
+          assert Defang.Stix.pattern(matches) == {:error, {:unsupported, :cidr}}
+          assert Defang.Stix.pattern_text(matches) == {:error, {:unsupported, :cidr}}
+        end
+      end
+
+      test "a value stix refuses as an object is refused, the first error deciding" do
+        assert {:error, %Stix.Error{reason: {:expected, :url}}} =
+                 Defang.Stix.pattern(Defang.extract("evil.com https://evil.com/é 10.0.0.0/8"))
+
+        # Backslashes are not found in URLs, and stix refuses them.
+        assert {:error, %Stix.Error{}} = Defang.Stix.pattern(match(:url, "http://evil.com/a\\b"))
+      end
+
+      property "the text reads back as the same pattern, or stix refuses a value" do
+        addresses = one_of([ipv4(), ipv6(), domain(), url(), email(), hash()])
+
+        check all indicators <- list_of(addresses, min_length: 1, max_length: 5), max_runs: 200 do
+          text = Enum.map_join(indicators, " ", fn {_type, value} -> value end)
+          matches = Defang.extract(text)
+
+          case Defang.Stix.pattern(matches) do
+            {:ok, pattern} ->
+              assert {:ok, encoded} = Defang.Stix.pattern_text(matches)
+              assert Stix.Pattern.parse(encoded) == {:ok, pattern}
+
+            {:error, error} ->
+              assert {_objects, [{_match, ^error} | _]} = Defang.Stix.observables(matches)
+          end
+        end
+      end
+    end
+  end
+end

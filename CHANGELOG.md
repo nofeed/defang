@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+Extraction, values, tags and confidence are the same as in 0.1.1.
+
+### Added
+
+- `Defang.Stix` turns matches into STIX 2.1 cyber-observables and patterns, with the optional
+  dependency `stix` 0.3 or later. Without stix, defang has no runtime dependencies, as before.
+
 ## [0.1.1] - 2026-12-21
 
 Values, tags and confidence can differ from 0.1.0. The entries say where.
@@ -52,6 +61,7 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/nofeed/defang/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/nofeed/defang/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/nofeed/defang/releases/tag/v0.1.0
