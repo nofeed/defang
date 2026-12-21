@@ -5,7 +5,7 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     [stix](https://hex.pm/packages/stix) library. It is only compiled when the
     project depends on stix:
 
-        {:stix, "~> 0.3.1"}
+        {:stix, "~> 0.3"}
 
     | `match.type` | STIX object |
     |---|---|

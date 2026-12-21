@@ -60,7 +60,7 @@ to UTF-16 code units, for JavaScript.
 defang does not install: add it next to defang.
 
 ```elixir
-{:stix, "~> 0.3.1"}
+{:stix, "~> 0.3"}
 ```
 
 ```elixir
