@@ -11,14 +11,15 @@ defmodule Defang.Type.URL do
   def types, do: [:url]
 
   # What comes before the last at sign is the userinfo, as in browsers. The groups
-  # are the scheme, the userinfo, the host and the port, which can be empty.
+  # are the scheme, the userinfo, the host and the port, which can be empty. A port is
+  # not the start of an IPv4 address, as in "http://evil.com:1.2.3.4".
   #
   # Tail-recursive on purpose. Parsing an invalid IP address raises inside `:inet`,
   # and the runtime may walk the whole stack for the stack trace. A frame there for
   # every URL would make the time quadratic.
   @impl true
   def matches(text) do
-    ~r/(?<![A-Za-z0-9_])(https?|ftp):\/\/((?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+)(\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)((?>:[0-9]++|:(?=[\/?#])|))(?!%[0-9A-F]{2})/i
+    ~r/(?<![A-Za-z0-9_])(https?|ftp):\/\/((?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+)(\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)((?>:[0-9]++(?!\.[0-9])|:(?=[\/?#])|))(?!%[0-9A-F]{2})/i
     |> Regex.scan(text, return: :index)
     |> Enum.reduce({[], 0}, fn [{start, _length} | _] = spans, {found, previous_end} ->
       # URLs inside the previous one are skipped.

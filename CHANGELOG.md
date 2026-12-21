@@ -26,6 +26,11 @@ All notable changes to this project are documented here. The format is based on
   `Defang.Stix.external_reference/1`, for CVEs and ATT&CK identifiers.
 - defang uses `:crypto` from OTP, for the checksum of Bitcoin addresses.
 
+### Fixed
+
+- The port of a URL took the start of an IPv4 address: `http://evil.com:1.2.3.4` gave the URL
+  `http://evil.com:1`, and `defang/1` left `1.2.3.4` live. It now gives the URL and the address.
+
 ## [0.2.1] - 2026-12-21
 
 ### Changed
