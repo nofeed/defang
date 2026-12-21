@@ -13,7 +13,8 @@ defmodule Defang.Match do
     * `defanged` - whether `raw` was defanged. Full-width dots and zero-width
       characters are cleaned up in `value`, but do not count as defanging.
     * `confidence` - `:low` for hashes without a label that names the algorithm
-      or says "hash", otherwise `:high`.
+      or says "hash", and for indicators cut from a longer dotted name, such as
+      `evil.com` in `evil.com.Then` and `1.2.3.4` in `1.2.3.4.Then`. Otherwise `:high`.
     * `tags` - see `t:tag/0`.
   """
 
@@ -33,7 +34,13 @@ defmodule Defang.Match do
   @typedoc """
   IP addresses and networks have at most one of `:private`, `:loopback`,
   `:link_local`, `:documentation`, `:multicast` and `:reserved`. A network is
-  tagged by its address, and a URL by the IP address that is its host.
+  tagged by its address, and a URL by the IP address that is its host. IPv4-mapped
+  (`::ffff:0:0/96`) and NAT64 (`64:ff9b::/96`) addresses have the tags of the IPv4
+  address inside them.
+
+  `:reserved` covers the other special blocks, such as carrier-grade NAT
+  (`100.64.0.0/10`), benchmarks (`198.18.0.0/15`, `2001:2::/48`), 6to4 relays
+  (`192.88.99.0/24`) and IPv4-compatible addresses (`::/96`).
 
   `:ambiguous` is for domains that may be file names, such as `setup.sh`.
   """

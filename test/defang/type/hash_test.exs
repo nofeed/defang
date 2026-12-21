@@ -61,4 +61,55 @@ defmodule Defang.Type.HashTest do
       assert confidence(before <> @md5) == :low, before
     end
   end
+
+  test "a label is a whole word" do
+    for before <- [
+          "#hashtag ",
+          "rehash ",
+          "http://a.com/rehash ",
+          "hashtag: ",
+          "digestive ",
+          "hashing ",
+          "cmd5 ",
+          "xsha256 ",
+          "1md5 "
+        ] do
+      assert confidence(before <> @md5) == :low, before
+    end
+
+    for before <- [
+          "md5sum ",
+          "MD5 (file) = ",
+          "md5(",
+          "imphash: ",
+          "ImpHash=",
+          "fileHash=",
+          "#hash "
+        ] do
+      assert confidence(before <> @md5) == :high, before
+    end
+
+    assert confidence("imphash: " <> @sha1) == :low
+    # 64 bytes before the hash is inside a word.
+    assert confidence("rehash" <> String.duplicate(".", 60) <> @md5) == :low
+  end
+
+  test "labels of SHA-2" do
+    sha256 = String.duplicate("ab", 32)
+
+    for label <- ["sha256sum ", "SHA256: ", "SHA2-256 ", "SHA-2 256: ", "sha2_256="] do
+      assert confidence(label <> sha256) == :high, label
+    end
+
+    for label <- ["SHA2-512 ", "SHA2 ", "SHA2-2560 ", "SHA-2 1 "] do
+      assert confidence(label <> sha256) == :low, label
+    end
+  end
+
+  test "plural labels" do
+    for label <- ["hashes: ", "checksums ", "digests ", "Hashes\t"],
+        do: assert(confidence(label <> @md5) == :high, label)
+
+    for word <- ["hashess ", "digestss "], do: assert(confidence(word <> @md5) == :low, word)
+  end
 end

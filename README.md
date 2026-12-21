@@ -15,7 +15,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.1.0"}
+    {:defang, "~> 0.1.1"}
   ]
 end
 ```
@@ -68,6 +68,9 @@ and around them. Full-width dots and zero-width characters inside indicators are
 `defang/1` escapes every dot and at sign of an indicator, also in the path of a URL, and changes
 every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not return.
 
+`refang/1` also changes prose: `Meet (at) noon` becomes `Meet@noon`. Use it on indicators, not to
+show somebody's text.
+
 In raw JSON, the escape sequences `\n`, `\r`, `\t` and `\u` with four digits, such as `\u201c`,
 separate words. Only `\/`, `\u0026` and `\u003d` are decoded, to `/`, `&` and `=`, so URLs are whole.
 The cost is that `CORP\nick.com` is read as `ick.com`.
@@ -84,18 +87,29 @@ caller decides.
   is also a common file extension, as in `setup.sh`, the domain is tagged `:ambiguous`, unless it
   was defanged or is the host of a URL. These TLDs are `cab`, `inc`, `md`, `mov`, `pm`, `ps`,
   `pub`, `py`, `rs`, `sh`, `so` and `zip`.
+- **What follows a domain does not hide it.** If dotted words are not a domain as a whole, the longest
+  valid start is, with `:low` confidence: `evil.com` in `evil.com.Then`, also in email addresses and
+  URLs. Code and internal names look the same, so this needs three things:
+  - What is cut has none of the labels `local`, `localdomain`, `lan`, `internal`, `intranet`, `corp`,
+    `home` and `arpa`, as in `printer.company.local`.
+  - Each label that is kept is in lower case or in upper case, unlike `System.Net.WebClient`.
+  - The first label is not one that package names start with: `com`, `org`, `net`, `edu`, `gov`, `io`,
+    `java`, `javax` and `android`, as in `org.apache.commons.io.FileUtils`.
 - **Onion services** need a name of 56 characters, or 16 in the old version.
 - **URLs** need a host that is a valid domain or IP address. As in browsers, it is what follows the
   last `@`: the host of `http://a@google.com@evil.com` is `evil.com`.
   If the host is an IP address, the URL has its tags, such as `:private`.
 - **IPv4.** Four numbers right after `version` or `ver` are a version, and so is `v1.2.3.4`. In
   any other place they are an address. Numbers with leading zeros are not, because software
-  disagrees on whether they are octal.
+  disagrees on whether they are octal. Before a dot and a letter, as in `1.2.3.4.Then`, the
+  confidence is `:low`: it can also be a version, as in `lib-1.2.3.4.jar`, or part of a host name,
+  as in `4.3.2.1.in-addr.arpa`, where it is only returned with `nested: true` or `types: [:ipv4]`.
 - **IPv6** addresses need a digit, because `a::b` is usually code. Eight pairs of digits are a
   hardware address or a fingerprint.
 - **Hashes** are whole runs of hexadecimal digits. Their confidence is `:low` unless the nearest
   label in the 64 bytes before them, on the same line, names the algorithm or says `hash`,
-  `checksum` or `digest`.
+  `checksum` or `digest`, also in the plural. Labels start a word, as in `file_md5` and `fileHash`, so `rehash`,
+  `hashtag` and `cmd5` are not labels.
 
 ## Limitations
 
@@ -104,12 +118,24 @@ caller decides.
 - A URL inside another valid one is not returned on its own, not even with `nested: true`. Its domain is.
 - URLs whose host is a number, such as `http://3232235777/`, or has percent-encoding are not found.
 - HTML entities and percent-encoding are not decoded.
+- `fe80::1a.zip` is read as the address `fe80::1a`, and `defang/1` leaves `1a.zip` as it is.
 
 ## Performance
 
-1 MB of mixed text with 15,936 indicators takes 0.35 seconds, and 1 MB of prose without any
-0.21 seconds (Apple M2, Elixir 1.20.5, OTP 29). Run `mix run bench/extract.exs` to measure it.
-Time grows in proportion to the size of the text, also for text made to be slow.
+| 1 MB of | `extract/1` | `defang/1` |
+|---|---|---|
+| prose, without indicators | 0.18 s | 0.18 s |
+| mixed text, with 15,936 indicators | 0.31 s | 0.57 s |
+| `a.b `, repeated: 250,000 invalid domains | 0.42 s | 0.44 s |
+| `hxxp://a.sh `, repeated: 83,333 URLs | 0.94 s | 1.50 s |
+
+These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by machine. Run
+`mix run bench/extract.exs` to measure them. Time grows in proportion to the size of the text, also
+for text made to be slow. `defang/1` reads the text twice if it has anything defanged.
+
+Densely packed URLs are the worst case. They take about 3.5 times as long as mixed text in
+`extract/1`, and 1 MB of them also takes 190 MB of memory. For untrusted input, limit the size and run
+the extraction with a timeout.
 
 ## Roadmap
 

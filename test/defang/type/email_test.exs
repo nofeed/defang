@@ -25,4 +25,23 @@ defmodule Defang.Type.EmailTest do
 
     assert found("@evil.com") == [domain: "evil.com"]
   end
+
+  test "what follows an address does not hide it" do
+    assert [%{type: :email, value: "bob@evil.com", raw: "bob@EVIL.com", start: 4, length: 12}] =
+             Defang.extract("see bob@EVIL.com.Then")
+  end
+
+  test "the longest local part" do
+    assert found(String.duplicate("a", 64) <> "@evil.com") ==
+             [email: String.duplicate("a", 64) <> "@evil.com"]
+
+    for local <- [String.duplicate("a", 65), String.duplicate("a.", 32) <> "a"] do
+      assert found(local <> "@evil.com") == [domain: "evil.com"]
+    end
+  end
+
+  test "confidence is low if what follows was cut" do
+    assert [%{value: "bob@evil.com", confidence: :low}] = Defang.extract("bob@EVIL.com.Then")
+    assert [%{confidence: :high}] = Defang.extract("bob@EVIL.com")
+  end
 end

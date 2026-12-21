@@ -3,23 +3,37 @@ defmodule Defang.Chars do
   # Character classes, shared by the refang pass and the boundary checks.
 
   defguard is_alnum(char) when char in ?a..?z or char in ?0..?9 or char in ?A..?Z
+  defguard is_hex(char) when char in ?0..?9 or char in ?a..?f or char in ?A..?F
+
+  # The ranges of letters, digits and marks. Matching a regular expression on every
+  # character is slow, and `:unicode.category/1` needs OTP 29.
+  characters =
+    for char <- Enum.concat(0x80..0xD7FF, 0xE000..0x10FFFF), into: "", do: <<char::utf8>>
+
+  ranges =
+    for [<<first::utf8, _::binary>> = range] <- Regex.scan(~r/[\p{L}\p{N}\p{M}]++/u, characters),
+        do: {first, first + length(String.to_charlist(range)) - 1}
+
+  # Nested conditions that halve the ranges, down to one.
+  search = fn
+    _search, [{first, last}] ->
+      quote do: var!(char) in unquote(first)..unquote(last)
+
+    search, ranges ->
+      {low, [{middle, _} | _] = high} = Enum.split(ranges, div(length(ranges), 2))
+
+      quote do
+        if var!(char) < unquote(middle),
+          do: unquote(search.(search, low)),
+          else: unquote(search.(search, high))
+      end
+  end
 
   @doc "Tells whether a character is a letter, digit, mark or underscore, in any script."
   @spec word?(char()) :: boolean()
   def word?(char) when is_alnum(char) or char == ?_, do: true
   def word?(char) when char < 0x80, do: false
-
-  # One clause for each range of characters. Matching a regular expression on every
-  # character is slow, and `:unicode.category/1` needs OTP 29.
-  characters =
-    for char <- Enum.concat(0x80..0xD7FF, 0xE000..0x10FFFF), into: "", do: <<char::utf8>>
-
-  for [<<first::utf8, _::binary>> = range] <- Regex.scan(~r/[\p{L}\p{N}\p{M}]++/u, characters) do
-    last = first + length(String.to_charlist(range)) - 1
-    def word?(char) when char in unquote(first)..unquote(last), do: true
-  end
-
-  def word?(_char), do: false
+  def word?(char), do: unquote(search.(search, ranges))
 
   @doc """
   Tells whether the span touches a word character on either side, or starts inside a
@@ -32,7 +46,7 @@ defmodule Defang.Chars do
     tail = min(start, 4)
 
     starts_with_word?(rest) or ends_with_word?(binary_part(before, start, -tail)) or
-      (String.ends_with?(before, "%") and span =~ ~r/\A[0-9A-F]{2}/i)
+      (starts_with_hex?(span) and String.ends_with?(before, "%"))
   end
 
   defp starts_with_word?(<<char::utf8, _::binary>>), do: word?(char)
@@ -41,4 +55,7 @@ defmodule Defang.Chars do
   defp ends_with_word?(<<char::utf8>>), do: word?(char)
   defp ends_with_word?(<<_, rest::binary>>), do: ends_with_word?(rest)
   defp ends_with_word?(<<>>), do: false
+
+  defp starts_with_hex?(<<a, b, _::binary>>), do: is_hex(a) and is_hex(b)
+  defp starts_with_hex?(_span), do: false
 end

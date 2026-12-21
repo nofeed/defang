@@ -3,7 +3,7 @@ defmodule Defang.TLD do
   # The top-level domains of the IANA root zone, read when this module is compiled.
   # `mix defang.update_tlds` refreshes the file.
 
-  @path "priv/tlds.txt"
+  @path Path.expand("../../priv/tlds.txt", __DIR__)
   @external_resource @path
 
   @tlds for line <- File.stream!(@path),

@@ -265,6 +265,13 @@ defmodule DefangTest do
       end
     end
 
+    test "leaves no domain live that is only there as the text is" do
+      # Without the zero-width space, the words are glued.
+      text = "evil.com\u200Bhttp://evil.com"
+      assert Defang.defang(text) == "evil[.]com\u200Bhxxp://evil[.]com"
+      assert text |> Defang.defang() |> Defang.refang() == Defang.refang(text)
+    end
+
     test "completes and normalises what was already defanged" do
       assert Defang.defang("hxxp://evil.com evil(dot)com") == "hxxp://evil[.]com evil[.]com"
     end

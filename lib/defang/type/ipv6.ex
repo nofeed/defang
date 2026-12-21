@@ -2,7 +2,7 @@ defmodule Defang.Type.IPv6 do
   @moduledoc false
   @behaviour Defang.Type
 
-  alias Defang.IP
+  alias Defang.{IP, Type}
 
   @impl true
   def types, do: [:ipv6, :ipv6_cidr]
@@ -10,10 +10,11 @@ defmodule Defang.Type.IPv6 do
   # The second way to start is after a label: "src:fe80::1". A group has at most
   # four hexadecimal digits, so any other word before a colon is a label.
   @impl true
-  def candidates(text) do
+  def matches(text) do
     ~r/(?:(?<![A-Za-z0-9_:.])|(?<=[g-z_]:|[g-z_][a-z0-9_]:|[g-z_][a-z0-9_]{2}:|[g-z_][a-z0-9_]{3}:|[a-z0-9_]{5}:))(?=[0-9a-f]*:[0-9a-f]*:)([0-9a-f:.]++)(?:\/[0-9]{1,3}(?![A-Za-z0-9_\/]))?/i
     |> Regex.scan(text, return: :index)
     |> Enum.flat_map(fn [whole, address] -> Enum.uniq([whole, trim(text, address)]) end)
+    |> Type.parse_all(text, &parse/2)
   end
 
   # Punctuation after the address: "from fe80::1." or "fe80::1:", but not "fe80::".
@@ -25,11 +26,10 @@ defmodule Defang.Type.IPv6 do
     end
   end
 
-  @impl true
-  def parse(candidate, _before) do
+  defp parse(candidate, _before) do
     with true <- address_like?(candidate),
          {kind, value, tags} <- IP.parse(candidate, 128) do
-      {type(kind), value, tags: tags}
+      {type(kind), value, byte_size(candidate), tags: tags}
     else
       _ -> :error
     end

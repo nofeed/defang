@@ -8,6 +8,13 @@ defmodule Defang.LinearTimeTest do
   for {name, unit} <- [
         letters: "a",
         labels: "a.",
+        hidden_domains: "a.com." <> "x.",
+        hidden_domain: "a.com." <> String.duplicate("x.", 125),
+        hidden_addresses: "1.2.3.4.x.",
+        code: "System.Net.",
+        long_labels: String.duplicate("z", 64) <> ".com.",
+        invalid_domains: "a.b ",
+        empty_ports: "http://a.com:/",
         hyphens: "a-",
         only_hyphens: "-",
         hexadecimal: "ab12",

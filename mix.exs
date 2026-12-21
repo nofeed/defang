@@ -1,7 +1,7 @@
 defmodule Defang.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.1.1"
   @source_url "https://github.com/nofeed/defang"
 
   def project do
@@ -29,12 +29,14 @@ defmodule Defang.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_env), do: ["lib"]
 
-  # `files` is explicit because Hex would otherwise include the PLTs in `priv`.
+  # `files` is explicit because Hex would otherwise include the PLTs in `priv`, and the
+  # Mix task, which is only for maintainers.
   defp package do
     [
       licenses: ["Apache-2.0"],
       links: %{"GitHub" => @source_url},
-      files: ~w(lib priv/tlds.txt .formatter.exs mix.exs README.md CHANGELOG.md LICENSE)
+      files:
+        ~w(lib/defang.ex lib/defang priv/tlds.txt .formatter.exs mix.exs README.md CHANGELOG.md LICENSE)
     ]
   end
 
