@@ -27,7 +27,7 @@ All notable changes to this project are documented here. The format is based on
 ### Changed
 
 - `extract/2` finds the new types below by default, so it returns more matches. Pass `:types` to
-  keep the earlier ones only. `00:15:5d:01:ca:05` was nothing and is now a MAC address.
+  keep the earlier ones only. `00:15:5d:01:ca:05`, for example, is now found as a MAC address.
 - `Defang.Stix.observable/1`, `observables/1` and `pattern/1` return `{:error, {:unsupported, type}}`
   for the new types, which have no observable in stix.
 - Works with stix 0.4, with no change in behaviour. An indicator built from the text of

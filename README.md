@@ -89,9 +89,10 @@ Defang.Stix.pattern_text(matches)
 | `:cve` | `vulnerability`, with `Defang.Stix.vulnerability/1` | none |
 | `:cve`, `:mitre_attack` | an external reference, with `Defang.Stix.external_reference/1` | none |
 
-Autonomous systems and MAC addresses wait for stix to have their objects, and STIX has none for
-Bitcoin and Monero addresses. `observable/1` and `pattern/1` return `{:error, {:unsupported, type}}`
-for these, and for CVEs and ATT&CK identifiers, which are not observables.
+stix has no objects yet for autonomous systems and MAC addresses, and STIX has none for Bitcoin and
+Monero addresses. For these types, and for CVEs and ATT&CK identifiers, which are not observables,
+`observable/1` and `pattern/1` return `{:error, {:unsupported, type}}`. `vulnerability/1` and
+`external_reference/1` return the same error for any type they don't build.
 
 - Objects are built from the refanged `value`, so a defanged indicator gets the same identifier as
   the live one. Identifiers are computed from the value, as STIX section 2.9 says.
@@ -105,8 +106,8 @@ for these, and for CVEs and ATT&CK identifiers, which are not observables.
   indicating.
 - A vulnerability has the same identifier for the same CVE, from any text: the UUIDv5 of the CVE
   in the namespace `57b7c98a-3764-5dc5-8abf-aab4706bfb97`. STIX gives vulnerabilities random
-  identifiers, so this is defang's convention. An ATT&CK identifier is only a reference, as its
-  name, which an attack pattern needs, is not in the text.
+  identifiers, so this is defang's convention. An ATT&CK identifier becomes only an external
+  reference: an attack pattern needs a name, and the text has only the identifier.
 
 ## Defanged forms
 
