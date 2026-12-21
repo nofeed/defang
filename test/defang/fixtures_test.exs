@@ -13,6 +13,8 @@ defmodule Defang.FixturesTest do
              email: "billing@contoso-billing.example.net",
              email: "pay.desk+urgent@secure-mailbox.top",
              email: "anna.keller@example.org",
+             file_name: "INV-20261218.pdf",
+             file_name: "INV-20261218.pdf",
              # The text is taken as it is, so HTML entities are not decoded.
              url: "https://login.contoso-billing.top/pay?id=8841&amp;u=anna",
              url: "http://203.0.113.77:8080/pay_(final)/index.php"
@@ -27,7 +29,7 @@ defmodule Defang.FixturesTest do
              mac: "00:15:5d:01:ca:05",
              ipv6: "fe80::215:5dff:fe01:ca05",
              url: "http://cdn.update-check.xyz/stage2.ps1",
-             domain: "setup.zip",
+             windows_path: "C:\\Temp\\setup.zip",
              sha1: "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12",
              sha256: "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592",
              md5: "9e107d9d372bb6826bd81d3542a419d6",
@@ -36,7 +38,9 @@ defmodule Defang.FixturesTest do
            ]
 
     assert [%{type: :md5}] = for(m <- Defang.extract(text), m.confidence == :low, do: m)
-    assert [%{value: "setup.zip"}] = for(m <- Defang.extract(text), :ambiguous in m.tags, do: m)
+    # Inside the path C:\Temp\setup.zip.
+    assert [%{value: "setup.zip"}] =
+             for(m <- Defang.extract(text, nested: true), :ambiguous in m.tags, do: m)
   end
 
   test "a vendor report" do
@@ -61,6 +65,7 @@ defmodule Defang.FixturesTest do
     assert found(fixture("chat.txt")) == [
              url: "http://evil-cdn.info/a.js",
              domain: "evil-cdn.info",
+             file_name: "a.js",
              url: "ftp://45.9.148.3/drop",
              domain: "evil-cdn.info",
              sha1: "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12"

@@ -1,0 +1,37 @@
+defmodule Defang.Type.UserAgent do
+  @moduledoc false
+  @behaviour Defang.Type
+
+  alias Defang.Type
+
+  # Protocols written like products: HTTP/1.1.
+  @protocols ~w(http https rtsp sip spdy ssl tls)
+
+  @impl true
+  def types, do: [:user_agent]
+
+  # Products with versions, such as Chrome/120.0.0.0, and comments in brackets, one space
+  # apart. A word can come before a product: Mobile Safari/604.1. A comment is not
+  # nested and closes, or the user agent ends before it.
+  @impl true
+  def matches(text) do
+    product = "[A-Za-z][A-Za-z0-9_-]{1,63}+\\/[0-9][A-Za-z0-9._+-]{0,63}+"
+    item = "(?>\\([^()\\r\\n]{1,511}+\\)|(?:[A-Za-z][A-Za-z0-9]{0,31}+ )?#{product})"
+
+    ~r/(?<![A-Za-z0-9_.\/\\-])#{product}(?: #{item})*+(?![A-Za-z0-9_])/
+    |> Regex.scan(text, return: :index)
+    |> List.flatten()
+    |> Type.parse_all(text, &parse/2)
+  end
+
+  # A single product, such as curl/7.68.0, is also how versions are written.
+  defp parse(candidate, _before) do
+    [name | _] = :binary.split(candidate, "/")
+    agent = String.trim_trailing(candidate, ".")
+    confidence = if String.contains?(agent, " "), do: :high, else: :low
+
+    if String.downcase(name, :ascii) in @protocols,
+      do: :error,
+      else: {:user_agent, agent, byte_size(agent), confidence: confidence}
+  end
+end

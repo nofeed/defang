@@ -41,6 +41,11 @@ defmodule Defang.Match do
           | :mac
           | :bitcoin
           | :monero
+          | :file_name
+          | :windows_path
+          | :unix_path
+          | :registry_key
+          | :user_agent
 
   @typedoc """
   IP addresses and networks have at most one of `:private`, `:loopback`,

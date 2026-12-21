@@ -24,8 +24,10 @@ if Code.ensure_loaded?(Defang.Stix) do
     @sha256 "ceafbfd424be2ca4a5f0402cae090dda2fb0526cf521b60b60077c0f622b285a"
 
     # The types that have an observable, and those without, in the order of the README.
-    @observables ~w(ipv4 ipv4_cidr ipv6 ipv6_cidr domain url email md5 sha1 sha256 sha512)a
-    @others ~w(cve mitre_attack asn mac bitcoin monero)a
+    @observables ~w(ipv4 ipv4_cidr ipv6 ipv6_cidr domain url email md5 sha1 sha256 sha512
+                    file_name)a
+    @others ~w(cve mitre_attack asn mac bitcoin monero windows_path unix_path registry_key
+               user_agent)a
 
     defp one(text) do
       [match] = Defang.extract(text)
@@ -157,7 +159,12 @@ if Code.ensure_loaded?(Defang.Stix) do
                  "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"
 
       test "are unsupported in observables and patterns" do
-        matches = Defang.extract("CVE-2014-0160 T1059 AS13335 00:15:5d:01:ca:05 " <> @wallets)
+        matches =
+          Defang.extract(
+            "CVE-2014-0160 T1059 AS13335 00:15:5d:01:ca:05 #{@wallets} " <>
+              ~S(C:\Temp\a.exe /etc/passwd HKLM\Software\Run curl/7.68.0)
+          )
+
         assert Enum.map(matches, & &1.type) == @others
 
         for match <- matches do
@@ -283,7 +290,8 @@ if Code.ensure_loaded?(Defang.Stix) do
 
         groups = matches |> Enum.group_by(& &1.type) |> Map.values()
 
-        assert length(groups) == 9
+        # With the file names of the fixtures.
+        assert length(groups) == 10
 
         for matches <- [matches | groups] do
           assert {:ok, pattern} = Defang.Stix.pattern_text(matches)

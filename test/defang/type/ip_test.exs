@@ -58,7 +58,13 @@ defmodule Defang.Type.IPTest do
       assert found(text, types: [:ipv4]) == [], text
     end
 
-    for text <- ["http://1.2.3.4", "evil.com/1.2.3.4", "/api/1.2.3.4", "a//1.2.3.4", "C:\\x/1.2.3.4"] do
+    for text <- [
+          "http://1.2.3.4",
+          "evil.com/1.2.3.4",
+          "/api/1.2.3.4",
+          "a//1.2.3.4",
+          "C:\\x/1.2.3.4"
+        ] do
       assert found(text, types: [:ipv4], nested: true) == [ipv4: "1.2.3.4"], text
     end
   end
