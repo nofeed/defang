@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-20
+## [0.1.1] - 2026-12-21
 
 Values, tags and confidence can differ from 0.1.0. The entries say where.
 
