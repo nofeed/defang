@@ -42,7 +42,7 @@ defmodule Defang.MixProject do
 
   defp deps do
     [
-      {:stix, "~> 0.3", optional: true},
+      {:stix, "~> 0.3.1", optional: true},
       {:benchee, "~> 1.5", only: :dev, runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},

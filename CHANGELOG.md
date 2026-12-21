@@ -13,7 +13,7 @@ Extraction, values, tags and confidence are the same as in 0.1.1.
 ### Added
 
 - `Defang.Stix` turns matches into STIX 2.1 cyber-observables and patterns, with the optional
-  dependency `stix` 0.3 or later. Without stix, defang has no runtime dependencies, as before.
+  dependency `stix` 0.3, from 0.3.1. Without stix, defang has no runtime dependencies, as before.
 
 ## [0.1.1] - 2026-12-21
 
