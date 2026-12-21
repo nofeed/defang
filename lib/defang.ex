@@ -211,7 +211,7 @@ defmodule Defang do
     # What refanging hides is escaped too: without a zero-width space after it, a domain
     # can be glued to the next word.
     defanged =
-      if source.edits == {}, do: escaped, else: escape(escaped, Refang.identity(escaped))
+      if source.edits == [], do: escaped, else: escape(escaped, Refang.identity(escaped))
 
     hxxp(defanged)
   end

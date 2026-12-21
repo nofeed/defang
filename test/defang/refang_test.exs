@@ -73,6 +73,22 @@ defmodule Defang.RefangTest do
     end
   end
 
+  test "refangs what a first pass leaves defanged, so refanging again does nothing" do
+    for {text, refanged} <- [
+          {"evil[[.]]com", "evil.com"},
+          {"[[.]][", ".["},
+          {"hxxp[[.]hxxp", "hxxp.hxxp"},
+          {~S(\[.]), "."},
+          {~S(\\/), "/"},
+          {~S(\\.), "."},
+          {~S(evil\[.]com), "evil.com"},
+          {"\\\u200B[.]", "."}
+        ] do
+      assert Defang.refang(text) == refanged, text
+      assert Defang.refang(refanged) == refanged, text
+    end
+  end
+
   test "leaves other text alone" do
     for text <- [
           "",
