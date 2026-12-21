@@ -8,7 +8,103 @@ defmodule Defang.Generators do
 
   @doc "An indicator as {type, value}, in normalised form."
   def indicator do
-    one_of([ipv4(), ipv4_cidr(), ipv6(), domain(), url(), email(), hash(), identifier()])
+    one_of([
+      ipv4(),
+      ipv4_cidr(),
+      ipv6(),
+      domain(),
+      url(),
+      email(),
+      hash(),
+      identifier(),
+      artifact()
+    ])
+  end
+
+  @doc """
+  File names, paths, registry keys and user agents. File names have extensions that
+  are not TLDs, so that they are not domains.
+  """
+  def artifact,
+    do: one_of([file_name(), windows_path(), unix_path(), registry_key(), user_agent()])
+
+  def file_name do
+    gen all name <- name(), extension <- member_of(~w(exe dll ps1 pdf docx xlsm lnk hta vbs jar)) do
+      {:file_name, "#{name}.#{extension}"}
+    end
+  end
+
+  def windows_path do
+    gen all start <-
+              one_of([
+                map(member_of(?A..?Z), &<<&1, ?:>>),
+                constant("%APPDATA%"),
+                map(name(), &"\\\\#{&1}")
+              ]),
+            # A component with a space needs another after it.
+            spaced <-
+              list_of(map(list_of(name(), min_length: 1, max_length: 3), &Enum.join(&1, " ")),
+                max_length: 2
+              ),
+            names <- list_of(name(), max_length: 2),
+            {:file_name, file} <- file_name() do
+      {:windows_path, Enum.map_join([start | spaced ++ names ++ [file]], "\\", & &1)}
+    end
+  end
+
+  def unix_path do
+    gen all start <- member_of(["/etc", "/tmp", "/usr/bin", "/home/bob", "~"]),
+            names <- list_of(name(), min_length: 1, max_length: 3) do
+      {:unix_path, Enum.join([start | names], "/")}
+    end
+  end
+
+  def registry_key do
+    gen all hive <-
+              member_of(~w(HKEY_LOCAL_MACHINE HKEY_CURRENT_USER HKEY_CLASSES_ROOT HKEY_USERS)),
+            keys <-
+              list_of(map(list_of(name(), min_length: 1, max_length: 2), &Enum.join(&1, " ")),
+                max_length: 3
+              ),
+            last <- name() do
+      {:registry_key, Enum.join([hive | keys] ++ [last], "\\")}
+    end
+  end
+
+  def user_agent do
+    product =
+      gen all name <-
+                member_of(
+                  ~w(Mozilla AppleWebKit Chrome Safari Gecko Firefox curl Wget python-requests)
+                ),
+              version <- list_of(integer(0..999), min_length: 1, max_length: 4) do
+        "#{name}/#{Enum.join(version, ".")}"
+      end
+
+    comment =
+      map(
+        list_of(member_of(["Windows NT 10.0", "Win64", "x64", "KHTML, like Gecko", "rv:121.0"]),
+          min_length: 1,
+          max_length: 3
+        ),
+        &"(#{Enum.join(&1, "; ")})"
+      )
+
+    gen all first <- product,
+            items <-
+              list_of(one_of([product, comment, map(product, &"Mobile #{&1}")]), max_length: 5) do
+      {:user_agent, Enum.join([first | items], " ")}
+    end
+  end
+
+  # Letters, digits, underscores and hyphens, from a letter to a letter or a digit: the
+  # forms with one bracket, such as a[.exe, need them around the dot.
+  defp name do
+    gen all first <- string(?a..?z, length: 1),
+            middle <- string([?a..?z, ?A..?Z, ?0..?9, ?_, ?-], max_length: 9),
+            last <- string([?a..?z, ?0..?9], length: 1) do
+      first <> middle <> last
+    end
   end
 
   @doc "CVEs, ATT&CK identifiers, autonomous systems, MAC addresses and wallets."
@@ -136,6 +232,25 @@ defmodule Defang.Generators do
       |> Enum.map_join(fn {word, separator} -> word <> separator end)
     end
   end
+
+  @doc """
+  A name that is both a file name and a domain, such as `setup.sh`: its extension is a
+  TLD that `Defang` takes for an extension too.
+  """
+  def ambiguous_name do
+    gen(
+      all name <- label(),
+          extension <- member_of(~w(cab inc md mov pm ps pub py rs sh so zip)),
+          do: "#{name}.#{extension}"
+    )
+  end
+
+  @doc """
+  The runs of a property: the default, or more with `DEFANG_MAX_RUNS`, for CI or nightly
+  runs.
+  """
+  def runs(default),
+    do: max(default, String.to_integer(System.get_env("DEFANG_MAX_RUNS", "0")))
 
   defp label do
     gen(

@@ -25,7 +25,7 @@ defmodule Defang.PropertyTest do
               # See the rule for versions.
               not String.match?(before, ~r/ver\s*\z/),
               rest <- prose(),
-              max_runs: 500 do
+              max_runs: runs(500) do
       text = before <> raw <> " " <> rest
       start = byte_size(before)
       length = byte_size(raw)
@@ -53,10 +53,11 @@ defmodule Defang.PropertyTest do
         ~w<[ ] ( ) { } . : / // @ , ; ' % - _ \\ [.] [dot] (at) [:] :// hxxp http fxp> ++
           ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
           [" ", "\n", "\u200B", "\\n", "\\/", "\\u003c", <<0xFF>>, <<0xE3, 0x80>>] ++
-          ~w(T1059.001 0015.5d01.ca05 00:15:5d:01:ca:05 CVE-2014-0160 AS1)
+          ~w(T1059.001 0015.5d01.ca05 00:15:5d:01:ca:05 CVE-2014-0160 AS1) ++
+          ~w<C: \\ %APPDATA% HKLM HKLM: ~/ /etc /tmp a.exe .exe Mozilla/5.0 curl/7 (KHTML>
       )
 
-    check all pieces <- list_of(pieces, max_length: 30), max_runs: 5000 do
+    check all pieces <- list_of(pieces, max_length: 30), max_runs: runs(5000) do
       text = IO.iodata_to_binary(pieces)
       defanged = Defang.defang(text)
       refute defanged =~ ~r/(?<![A-Za-z0-9])(https?|ftp):\/\//i
@@ -79,6 +80,107 @@ defmodule Defang.PropertyTest do
       end
 
       assert all -- (all -- outer) == outer
+
+      # Sorted by position, and only nested matches overlap.
+      assert all == Enum.sort_by(all, &{&1.start, -&1.length})
+
+      for [a, b] <- Enum.chunk_every(outer, 2, 1, :discard),
+          do: assert(a.start + a.length <= b.start)
+
+      assert text |> Defang.refang() |> Defang.refang() == Defang.refang(text)
+    end
+  end
+
+  property "a name that is both a file name and a domain is one match, an ambiguous domain" do
+    check all name <- ambiguous_name(), before <- prose(), rest <- prose() do
+      text = before <> name <> " " <> rest
+      start = byte_size(before)
+
+      assert [match] =
+               for(m <- Defang.extract(text, nested: true), m.start == start, do: m)
+
+      assert {match.type, match.value, match.length, match.tags, match.confidence} ==
+               {:domain, name, byte_size(name), [:ambiguous], :high}
+
+      # Defanged, it is a domain.
+      assert [%{type: :domain, tags: []}] =
+               Defang.extract(String.replace(text, name, String.replace(name, ".", "[.]")),
+                 types: [:domain]
+               )
+               |> Enum.filter(&(&1.value == name))
+    end
+  end
+
+  property "defang/1 keeps the values of what it changes, and leaves the other types alone" do
+    check all indicators <- list_of(indicator(), max_length: 5),
+              others <- list_of(one_of([artifact(), identifier(), hash()]), max_length: 5),
+              max_runs: runs(300) do
+      text = Enum.map_join(indicators, " ", &elem(&1, 1))
+
+      values =
+        &(&1
+          |> Defang.extract(nested: true, types: @network)
+          |> Enum.map(fn m -> {m.type, m.value} end)
+          |> Enum.sort())
+
+      assert values.(Defang.defang(text)) == values.(text)
+
+      text = Enum.map_join(others, " ", &elem(&1, 1))
+      assert Defang.defang(text) == text
+    end
+  end
+
+  property "one changed character of a Bitcoin or Monero address is not one" do
+    addresses = [
+      "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+      "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+      "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+      "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+      "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"
+    ]
+
+    base58 = ~c"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    bech32 = ~c"qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+    check all address <- member_of(addresses),
+              at <- integer(0..(byte_size(address) - 1)),
+              char <- member_of(if String.starts_with?(address, "bc1"), do: bech32, else: base58),
+              char != :binary.at(address, at),
+              max_runs: runs(1000) do
+      changed =
+        binary_part(address, 0, at) <>
+          <<char>> <> binary_part(address, at + 1, byte_size(address) - at - 1)
+
+      refute Enum.any?(Defang.extract(changed), &(&1.type in [:bitcoin, :monero]))
+    end
+  end
+
+  property "a hash is only found with the size of its type" do
+    sizes = %{md5: 32, sha1: 40, sha256: 64, sha512: 128}
+
+    check all size <- integer(1..140),
+              digits <- string([?0..?9, ?a..?f], length: size),
+              before <- prose(),
+              max_runs: runs(500) do
+      for match <- Defang.extract(before <> "hash " <> digits),
+          is_map_key(sizes, match.type),
+          do: assert(byte_size(match.value) == sizes[match.type])
+
+      if size not in Map.values(sizes),
+        do: refute(Enum.any?(Defang.extract(digits), &is_map_key(sizes, &1.type)))
+    end
+  end
+
+  property "unique/1 keeps the first match of each value, and once is enough" do
+    check all indicators <- list_of(indicator(), max_length: 8) do
+      text = Enum.map_join(indicators ++ indicators, " ", &elem(&1, 1))
+      matches = Defang.extract(text, nested: true)
+      unique = Defang.unique(matches)
+
+      assert Defang.unique(unique) == unique
+      key = &{&1.type, &1.value}
+      assert Enum.map(unique, key) == matches |> Enum.map(key) |> Enum.uniq()
+      for match <- unique, do: assert(Enum.find(matches, &(key.(&1) == key.(match))) == match)
     end
   end
 

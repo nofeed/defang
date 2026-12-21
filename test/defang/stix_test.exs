@@ -97,7 +97,7 @@ if Code.ensure_loaded?(Defang.Stix) do
       end
 
       property "objects survive encoding, or stix says why it refuses them" do
-        check all {_type, value} <- indicator(), max_runs: 300 do
+        check all {_type, value} <- indicator(), max_runs: runs(300) do
           for match <- Defang.extract(value) do
             case Defang.Stix.observable(match) do
               {:ok, object} -> assert object |> Stix.encode!() |> Stix.decode() == {:ok, object}
@@ -312,9 +312,10 @@ if Code.ensure_loaded?(Defang.Stix) do
       end
 
       property "the text reads back as the same pattern, or stix refuses a value" do
-        addresses = one_of([ipv4(), ipv6(), domain(), url(), email(), hash()])
+        addresses = one_of([ipv4(), ipv6(), domain(), url(), email(), hash(), file_name()])
 
-        check all indicators <- list_of(addresses, min_length: 1, max_length: 5), max_runs: 200 do
+        check all indicators <- list_of(addresses, min_length: 1, max_length: 5),
+                  max_runs: runs(200) do
           text = Enum.map_join(indicators, " ", fn {_type, value} -> value end)
           matches = Defang.extract(text)
 
