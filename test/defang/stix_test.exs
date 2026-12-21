@@ -7,11 +7,25 @@ if Code.ensure_loaded?(Defang.Stix) do
     import Defang.Generators
     import Defang.Helpers
 
-    alias Stix.V21.{DomainName, EmailAddr, File, Indicator, IPv4Addr, IPv6Addr, URL}
+    alias Stix.V21.{
+      DomainName,
+      EmailAddr,
+      ExternalReference,
+      File,
+      Indicator,
+      IPv4Addr,
+      IPv6Addr,
+      URL,
+      Vulnerability
+    }
 
     doctest Defang.Stix
 
     @sha256 "ceafbfd424be2ca4a5f0402cae090dda2fb0526cf521b60b60077c0f622b285a"
+
+    # The types that have an observable, and those without, in the order of the README.
+    @observables ~w(ipv4 ipv4_cidr ipv6 ipv6_cidr domain url email md5 sha1 sha256 sha512)a
+    @others ~w(cve mitre_attack asn mac bitcoin monero)a
 
     defp one(text) do
       [match] = Defang.extract(text)
@@ -85,6 +99,7 @@ if Code.ensure_loaded?(Defang.Stix) do
           for match <- Defang.extract(value) do
             case Defang.Stix.observable(match) do
               {:ok, object} -> assert object |> Stix.encode!() |> Stix.decode() == {:ok, object}
+              {:error, {:unsupported, type}} -> assert type == match.type and type in @others
               {:error, error} -> assert %Stix.Error{} = error
             end
           end
@@ -127,8 +142,61 @@ if Code.ensure_loaded?(Defang.Stix) do
             text = fixture(name),
             opts <- [[], [nested: true]] do
           matches = Defang.extract(text, opts)
-          assert {objects, []} = Defang.Stix.observables(matches)
-          assert length(objects) == matches |> Defang.unique() |> length()
+          {objects, refused} = Defang.Stix.observables(matches)
+          supported = for match <- matches, match.type in @observables, do: match
+
+          assert length(objects) == supported |> Defang.unique() |> length()
+          assert for({match, _error} <- refused, do: match) == matches -- supported
+          assert Enum.all?(refused, &match?({_match, {:unsupported, _type}}, &1))
+        end
+      end
+    end
+
+    describe "the types without observables" do
+      @wallets "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa " <>
+                 "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"
+
+      test "are unsupported in observables and patterns" do
+        matches = Defang.extract("CVE-2014-0160 T1059 AS13335 00:15:5d:01:ca:05 " <> @wallets)
+        assert Enum.map(matches, & &1.type) == @others
+
+        for match <- matches do
+          assert Defang.Stix.observable(match) == {:error, {:unsupported, match.type}}
+          assert Defang.Stix.pattern(match) == {:error, {:unsupported, match.type}}
+        end
+
+        assert Defang.Stix.observables(matches) ==
+                 {[], Enum.map(matches, &{&1, {:unsupported, &1.type}})}
+      end
+
+      test "a CVE is a vulnerability with the same identifier from any text" do
+        # The UUIDv5 of the CVE in defang's namespace, as Python's uuid module computes it.
+        id = "vulnerability--200dadae-1349-5a84-bfb0-af99f45f9be6"
+
+        for text <- ["CVE-2014-0160", "Heartbleed, cve-2014-0160."] do
+          assert {:ok, %Vulnerability{id: ^id, name: "CVE-2014-0160"} = vulnerability} =
+                   text |> one() |> Defang.Stix.vulnerability()
+
+          assert [%{source_name: "cve", external_id: "CVE-2014-0160"}] =
+                   vulnerability.external_references
+
+          assert vulnerability |> Stix.encode!() |> Stix.decode() == {:ok, vulnerability}
+        end
+
+        assert {:ok, %{id: other}} = "CVE-2021-44228" |> one() |> Defang.Stix.vulnerability()
+        assert other != id
+      end
+
+      test "CVEs and ATT&CK identifiers are external references" do
+        for {text, source} <- [
+              {"CVE-2014-0160", "cve"},
+              {"T1059.001", "mitre-attack"},
+              {"MITRE G0007", "mitre-attack"}
+            ] do
+          match = one(text)
+
+          assert Defang.Stix.external_reference(match) ==
+                   ExternalReference.new(source_name: source, external_id: match.value)
         end
       end
     end
@@ -199,7 +267,9 @@ if Code.ensure_loaded?(Defang.Stix) do
             " sha512 #{String.duplicate("a", 128)}"
 
         matches =
-          for match <- Defang.extract(text), match.type not in [:ipv4_cidr, :ipv6_cidr], do: match
+          for match <- Defang.extract(text),
+              match.type in (@observables -- [:ipv4_cidr, :ipv6_cidr]),
+              do: match
 
         groups = matches |> Enum.group_by(& &1.type) |> Map.values()
 

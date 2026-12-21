@@ -1,7 +1,7 @@
 defmodule Defang.MixProject do
   use Mix.Project
 
-  @version "0.2.1"
+  @version "0.3.0"
   @source_url "https://github.com/nofeed/defang"
 
   def project do
@@ -25,6 +25,9 @@ defmodule Defang.MixProject do
       dialyzer: [plt_local_path: "priv/plts", plt_add_apps: [:ex_unit, :inets, :mix, :stix]]
     ]
   end
+
+  # Bitcoin addresses have a SHA-256 checksum.
+  def application, do: [extra_applications: [:crypto]]
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_env), do: ["lib"]

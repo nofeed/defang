@@ -11,7 +11,7 @@ defmodule DefangTest do
     test "are validated" do
       for opts <- [
             [unknown: 1],
-            [types: [:cve]],
+            [types: [:onion]],
             [types: :ipv4],
             [refang: nil],
             [nested: "yes"]

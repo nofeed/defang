@@ -24,6 +24,7 @@ defmodule Defang.FixturesTest do
 
     assert found(text) == [
              ipv4: "10.20.30.40",
+             mac: "00:15:5d:01:ca:05",
              ipv6: "fe80::215:5dff:fe01:ca05",
              url: "http://cdn.update-check.xyz/stage2.ps1",
              domain: "setup.zip",

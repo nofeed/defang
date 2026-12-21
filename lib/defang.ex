@@ -14,7 +14,10 @@ defmodule Defang do
 
   alias Defang.{Chars, Match, Refang, Type}
 
-  @modules [Type.URL, Type.Email, Type.Domain, Type.IPv4, Type.IPv6, Type.Hash]
+  # The types that `defang/1` changes.
+  @network [Type.URL, Type.Email, Type.Domain, Type.IPv4, Type.IPv6]
+  @modules @network ++
+             [Type.Hash, Type.CVE, Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero]
   @types Enum.flat_map(@modules, & &1.types())
 
   @type option ::
@@ -60,20 +63,21 @@ defmodule Defang do
     source = if opts[:refang], do: Refang.refang(text), else: Refang.identity(text)
 
     text
-    |> find(source)
+    |> find(source, @modules)
     |> Enum.filter(&(&1.type in opts[:types]))
     |> select(opts[:nested])
   end
 
-  # Every match, also those inside others. `source` is the text, refanged or not.
-  defp find(text, source) do
+  # Every match of the modules, also those inside others. `source` is the text,
+  # refanged or not.
+  defp find(text, source, modules) do
     # Blanked without changing positions. After another backslash it is something else,
     # such as the network path \\nas.
     blank = &String.duplicate("\n", byte_size(&1))
     words = Regex.replace(~r/(?<!\\)(?:#{@escape})/, source.text, blank)
 
     matches =
-      for module <- @modules,
+      for module <- modules,
           {start, {type, value, length, extra}} <- module.matches(words),
           not Chars.glued?(words, start, length) do
         {start, length, defanged} = Refang.locate(source, start, length)
@@ -212,7 +216,7 @@ defmodule Defang do
   defp escape(text, source) do
     {parts, position} =
       text
-      |> find(source)
+      |> find(source, @network)
       |> longest()
       |> Enum.map_reduce(0, fn match, position ->
         between = binary_part(text, position, match.start - position)

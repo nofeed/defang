@@ -3,9 +3,11 @@ defmodule Defang.Match do
   An indicator found in a text.
 
     * `type` - what it is.
-    * `value` - refanged and normalised: hosts, hashes and IPv6 addresses are in
-      lower case, and IPv6 addresses are compressed. URL paths and the local
-      part of email addresses keep their case, which can matter.
+    * `value` - refanged and normalised: hosts, hashes, IPv6 addresses, MAC
+      addresses and segwit Bitcoin addresses are in lower case, and IPv6 addresses
+      are compressed. CVEs are in upper case, autonomous systems are written
+      `AS13335`, and MAC addresses `00:15:5d:01:ca:05`. URL paths, the local part
+      of email addresses and base 58 addresses keep their case, which can matter.
     * `raw` - the exact text it was found as.
     * `start`, `length` - the position of `raw`, in bytes:
       `binary_part(text, match.start, match.length) == match.raw`. See
@@ -13,8 +15,10 @@ defmodule Defang.Match do
     * `defanged` - whether `raw` was defanged. Full-width dots and zero-width
       characters are cleaned up in `value`, but do not count as defanging.
     * `confidence` - `:low` for hashes without a label that names the algorithm
-      or says "hash", and for indicators cut from a longer dotted name, such as
-      `evil.com` in `evil.com.Then` and `1.2.3.4` in `1.2.3.4.Then`. Otherwise `:high`.
+      or says "hash", for indicators cut from a longer dotted name, such as
+      `evil.com` in `evil.com.Then` and `1.2.3.4` in `1.2.3.4.Then`, and for
+      ATT&CK groups, software and mitigations without MITRE or ATT&CK before them
+      on the same line. Otherwise `:high`.
     * `tags` - see `t:tag/0`.
   """
 
@@ -30,6 +34,12 @@ defmodule Defang.Match do
           | :sha1
           | :sha256
           | :sha512
+          | :cve
+          | :mitre_attack
+          | :asn
+          | :mac
+          | :bitcoin
+          | :monero
 
   @typedoc """
   IP addresses and networks have at most one of `:private`, `:loopback`,
@@ -37,6 +47,9 @@ defmodule Defang.Match do
   tagged by its address, and a URL by the IP address that is its host. IPv4-mapped
   (`::ffff:0:0/96`) and NAT64 (`64:ff9b::/96`) addresses have the tags of the IPv4
   address inside them.
+
+  Autonomous systems have at most one of `:documentation`, `:private` and
+  `:reserved`, by RFC 5398, RFC 6996 and RFC 7300.
 
   `:reserved` covers the other special blocks, such as carrier-grade NAT
   (`100.64.0.0/10`), benchmarks (`198.18.0.0/15`, `2001:2::/48`), 6to4 relays

@@ -3,8 +3,9 @@
 Finds indicators of compromise (IOCs) in any text, defanged or not: phishing emails, alerts,
 vendor reports, chat logs. It also refangs and defangs text.
 
-Version 0.2 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, and
-MD5, SHA-1, SHA-256 and SHA-512 hashes. It can turn them into STIX 2.1 objects and patterns.
+Version 0.3 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
+SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous systems, MAC
+addresses, and Bitcoin and Monero addresses. It can turn them into STIX 2.1 objects and patterns.
 
 Requires Elixir 1.20 or later. It has no runtime dependencies: the STIX mapping needs
 [stix](https://hex.pm/packages/stix), which is optional.
@@ -16,7 +17,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.2.1"}
+    {:defang, "~> 0.3.0"}
   ]
 end
 ```
@@ -84,6 +85,12 @@ Defang.Stix.pattern_text(matches)
 | `:url` | `url` | `url:value` |
 | `:email` | `email-addr` | `email-addr:value` |
 | `:md5`, `:sha1`, `:sha256`, `:sha512` | `file`, with one hash | `file:hashes.MD5`, `file:hashes.'SHA-1'` and so on |
+| `:cve` | `vulnerability`, with `Defang.Stix.vulnerability/1` | none |
+| `:cve`, `:mitre_attack` | an external reference, with `Defang.Stix.external_reference/1` | none |
+
+Autonomous systems and MAC addresses wait for stix to have their objects, and STIX has none for
+Bitcoin and Monero addresses. `observable/1` and `pattern/1` return `{:error, {:unsupported, type}}`
+for these, and for CVEs and ATT&CK identifiers, which are not observables.
 
 - Objects are built from the refanged `value`, so a defanged indicator gets the same identifier as
   the live one. Identifiers are computed from the value, as STIX section 2.9 says.
@@ -95,6 +102,10 @@ Defang.Stix.pattern_text(matches)
   only an object whose value is that network, so they wait for `ISSUBSET` in stix 0.7.
 - Indicators are not built: they need a producer, a start date and a policy for what is worth
   indicating.
+- A vulnerability has the same identifier for the same CVE, from any text: the UUIDv5 of the CVE
+  in the namespace `57b7c98a-3764-5dc5-8abf-aab4706bfb97`. STIX gives vulnerabilities random
+  identifiers, so this is defang's convention. An ATT&CK identifier is only a reference, as its
+  name, which an attack pattern needs, is not in the text.
 
 ## Defanged forms
 
@@ -156,6 +167,17 @@ caller decides.
   label in the 64 bytes before them, on the same line, names the algorithm or says `hash`,
   `checksum` or `digest`, also in the plural. Labels start a word, as in `file_md5` and `fileHash`, so `rehash`,
   `hashtag` and `cmd5` are not labels.
+- **CVEs** have a year from 1999 and at least four digits, in either case: `cve-2014-0160` gives
+  `CVE-2014-0160`.
+- **MITRE ATT&CK** identifiers are techniques (`T1059`, `T1059.001`), tactics (`TA0001`), groups
+  (`G0007`), software (`S0154`) and mitigations (`M1036`), in upper case. Groups, software and
+  mitigations look like product and model numbers, so their confidence is `:low` unless `MITRE` or
+  `ATT&CK` is in the 128 bytes before them, on the same line.
+- **Autonomous systems** are `AS` or `ASN` and a number of 32 bits: `AS13335`, `ASN 13335` and
+  `ASN:13335` give `AS13335`. Numbers for documentation, private use and reserved ones are tagged.
+- **MAC addresses** are six pairs of hexadecimal digits separated by colons or by hyphens, or three
+  groups of four separated by dots. A longer run of pairs, such as a fingerprint, is not one.
+- **Bitcoin and Monero addresses** of the main network are found only with a valid checksum.
 
 ## Limitations
 
@@ -165,24 +187,26 @@ caller decides.
 - URLs whose host is a number, such as `http://3232235777/`, or has percent-encoding are not found.
 - HTML entities and percent-encoding are not decoded.
 - `fe80::1a.zip` is read as the address `fe80::1a`, and `defang/1` leaves `1a.zip` as it is.
+- Bitcoin and Monero addresses of test networks are not found.
+- `defang/1` changes only URLs, domains, email addresses and IP addresses.
 
 ## Performance
 
 | 1 MB of | `extract/1` | `defang/1` |
 |---|---|---|
-| prose, without indicators | 0.18 s | 0.18 s |
-| mixed text, with 15,936 indicators | 0.31 s | 0.57 s |
-| `a.b `, repeated: 250,000 invalid domains | 0.42 s | 0.44 s |
-| `hxxp://a.sh `, repeated: 83,333 URLs | 0.94 s | 1.50 s |
+| prose, without indicators | 0.19 s | 0.14 s |
+| mixed text, with 16,434 indicators | 0.33 s | 0.46 s |
+| `a.b `, repeated: 250,000 invalid domains | 0.44 s | 0.39 s |
+| `hxxp://a.sh `, repeated: 83,333 URLs | 0.89 s | 1.22 s |
 
-`Defang.Stix.observables/1` takes 6 ms for the 15,936 indicators of the mixed text, which are
-28 distinct objects: each type and value is built once.
+`Defang.Stix.observables/1` takes 7 ms for the 16,434 indicators of the mixed text: each type and
+value is built once.
 
 These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by machine. Run
 `mix run bench/extract.exs` to measure them. Time grows in proportion to the size of the text, also
 for text made to be slow. `defang/1` reads the text twice if it has anything defanged.
 
-Densely packed URLs are the worst case. They take about 3.5 times as long as mixed text in
+Densely packed URLs are the worst case. They take about 2.7 times as long as mixed text in
 `extract/1`, and 1 MB of them also takes 190 MB of memory. For untrusted input, limit the size and run
 the extraction with a timeout.
 
@@ -191,9 +215,6 @@ the extraction with a timeout.
 Extraction stays pure and without dependencies, and STIX stays optional. Behaviour changes are
 listed first in the changelog.
 
-- **0.3**: identifiers analysts paste: CVEs, MITRE ATT&CK techniques, tactics, groups, software
-  and mitigations, autonomous systems, MAC addresses, Bitcoin and Monero addresses. CVEs map to
-  STIX vulnerabilities, with the convention for their identifiers decided first.
 - **0.4**: file names, Windows and Unix paths, registry keys and user agents, each with
   confidence rules, and a rule for file names that are also ambiguous domains.
 - **0.5**: internationalised domains, where a domain ends next to other scripts, such as Chinese,

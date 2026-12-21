@@ -38,7 +38,8 @@ defmodule Defang.PropertyTest do
       member_of(
         ~w<[ ] ( ) { } . : / // @ , ; ' % - _ \\ [.] [dot] (at) [:] :// hxxp http fxp> ++
           ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
-          [" ", "\n", "\u200B", "\\n", "\\/", "\\u003c", <<0xFF>>, <<0xE3, 0x80>>]
+          [" ", "\n", "\u200B", "\\n", "\\/", "\\u003c", <<0xFF>>, <<0xE3, 0x80>>] ++
+          ~w(T1059.001 0015.5d01.ca05 00:15:5d:01:ca:05 CVE-2014-0160 AS1)
       )
 
     check all pieces <- list_of(pieces, max_length: 30), max_runs: 5000 do
@@ -67,11 +68,15 @@ defmodule Defang.PropertyTest do
     end
   end
 
+  # The types that `defang/1` changes.
+  @network ~w(url email domain ipv4 ipv4_cidr ipv6 ipv6_cidr)a
+
   # `defang/1` leaves out the second pass when it is not needed.
   defp defang_in_two_passes(text) do
     for refang <- [true, false], reduce: text do
       text ->
-        for match <- text |> Defang.extract(refang: refang) |> Enum.reverse(), reduce: text do
+        for match <- text |> Defang.extract(refang: refang, types: @network) |> Enum.reverse(),
+            reduce: text do
           text ->
             raw = match.raw |> Defang.refang() |> String.replace([".", "@"], &"[#{&1}]")
             stop = match.start + match.length
