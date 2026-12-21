@@ -145,4 +145,23 @@ defmodule Defang.Generators do
           do: first <> middle <> last
     )
   end
+
+  @doc """
+  Strings that look like Monero addresses and reach the checksum: the network byte
+  of the main network and random bytes, in Monero's base 58. Their checksum is wrong.
+  """
+  def crafted_monero do
+    map(binary(length: 68), fn bytes ->
+      data = <<0x12>> <> bytes
+      blocks = for <<block::binary-8 <- binary_part(data, 0, 64)>>, do: base58(block, 11)
+      Enum.join(blocks) <> base58(binary_part(data, 64, 5), 7)
+    end)
+  end
+
+  @base58 List.to_tuple(~c"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
+
+  defp base58(bytes, size) do
+    digits = bytes |> :binary.decode_unsigned() |> Integer.digits(58)
+    digits |> Enum.map(&elem(@base58, &1)) |> List.to_string() |> String.pad_leading(size, "1")
+  end
 end

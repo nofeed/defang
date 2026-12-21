@@ -11,10 +11,10 @@ defmodule Defang.Type.Attack do
   def types, do: [:mitre_attack]
 
   # Techniques (T1059, T1059.001), tactics (TA0001), groups (G0007), software (S0154)
-  # and mitigations (M1036), in upper case.
+  # and mitigations (M1036), in upper case. The first digit is 0 or 1 in all of them.
   @impl true
   def matches(text) do
-    ~r/(?<![A-Za-z0-9_.-])(?:TA[0-9]{4}|T[0-9]{4}(?:\.[0-9]{3})?|[GSM][0-9]{4})(?![A-Za-z0-9_]|\.[0-9])/
+    ~r/(?<![A-Za-z0-9_.-])(?:TA0[01][0-9]{2}|T[01][0-9]{3}(?:\.[0-9]{3})?|[GSM][01][0-9]{3})(?![A-Za-z0-9_]|\.[0-9])/
     |> Regex.scan(text, return: :index)
     |> List.flatten()
     |> Type.parse_all(text, &parse/2)
@@ -26,8 +26,8 @@ defmodule Defang.Type.Attack do
 
   defp parse(id, before) do
     nearby = binary_part(before, byte_size(before), -min(byte_size(before), @context))
-    line = nearby |> :binary.split("\n", [:global]) |> List.last()
-    confidence = if line =~ ~r/mitre|att&ck/i, do: :high, else: :low
+    line = nearby |> :binary.split("\n", [:global]) |> List.last() |> String.downcase(:ascii)
+    confidence = if :binary.match(line, ["mitre", "att&ck"]) == :nomatch, do: :low, else: :high
     {:mitre_attack, id, byte_size(id), confidence: confidence}
   end
 end

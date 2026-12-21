@@ -8,7 +8,8 @@ SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous sy
 addresses, and Bitcoin and Monero addresses. It can turn them into STIX 2.1 objects and patterns.
 
 Requires Elixir 1.20 or later. It has no runtime dependencies: the STIX mapping needs
-[stix](https://hex.pm/packages/stix), which is optional.
+[stix](https://hex.pm/packages/stix), which is optional. The checksum of Bitcoin addresses needs
+OTP's `:crypto` application, which OTP built without OpenSSL lacks.
 
 ## Installation
 
@@ -175,7 +176,8 @@ caller decides.
   `ATT&CK` is in the 128 bytes before them, on the same line.
 - **Autonomous systems** are `AS` or `ASN` and a number of 32 bits: `AS13335`, `ASN 13335` and
   `ASN:13335` give `AS13335`. Numbers for documentation, private use and reserved ones are tagged.
-  Below 1000 their confidence is `:low`: `AS2` is also a protocol, and `ASN1` a notation.
+  Below 1000 their confidence is `:low`: `AS2` is also a protocol and `AS400` a computer, and
+  `ASN1`, as in ASN.1, is read as `AS1`.
 - **MAC addresses** are six pairs of hexadecimal digits separated by colons or by hyphens, or three
   groups of four separated by dots. A longer run of pairs, such as a fingerprint, is not one. The
   dotted form with digits only, such as `2023.1105.1200`, has confidence `:low`.
@@ -209,7 +211,8 @@ These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by mach
 for text made to be slow. `defang/1` reads the text twice if it has anything defanged.
 
 Densely packed URLs are the worst case. They take about 2.7 times as long as mixed text in
-`extract/1`, and 1 MB of them also takes 190 MB of memory. For untrusted input, limit the size and run
+`extract/1`, and 1 MB of them also takes 190 MB of memory. Strings made to look like Monero
+addresses, which each need a Keccak-256 hash, take about as long as mixed text. For untrusted input, limit the size and run
 the extraction with a timeout.
 
 ## Roadmap

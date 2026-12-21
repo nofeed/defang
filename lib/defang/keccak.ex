@@ -6,7 +6,7 @@ defmodule Defang.Keccak do
   import Bitwise
 
   @rate 136
-  @mask 0xFFFFFFFFFFFFFFFF
+  @mask 0xFFFFFFFF
 
   @round_constants [
     0x0000000000000001,
@@ -39,51 +39,116 @@ defmodule Defang.Keccak do
   @rotations {0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2,
               61, 56, 14}
 
+  # Each lane of 64 bits is kept as two halves of 32, high and low, at indexes i and
+  # i + 25 of the state: integers of 64 bits would be big integers on the BEAM.
+  @round_constants for constant <- @round_constants, do: {constant >>> 32, constant &&& @mask}
+
   @spec hash(binary()) :: <<_::256>>
   def hash(data) do
     fill = @rate - rem(byte_size(data), @rate)
     padding = if fill == 1, do: <<0x81>>, else: <<0x01, 0::size((fill - 2) * 8), 0x80>>
+    state = absorb(data <> padding, Tuple.duplicate(0, 50))
+    for i <- 0..3, into: <<>>, do: <<elem(state, i + 25)::little-32, elem(state, i)::little-32>>
+  end
+
+  defp absorb(<<block::binary-size(@rate), rest::binary>>, state) do
+    lanes = for <<low::little-32, high::little-32 <- block>>, do: {high, low}
 
     state =
-      for <<block::binary-size(@rate) <- data <> padding>>, reduce: List.duplicate(0, 25) do
-        state -> state |> absorb(block) |> permute()
-      end
+      lanes
+      |> Enum.with_index()
+      |> Enum.reduce(state, fn {{high, low}, i}, state ->
+        state
+        |> put_elem(i, bxor(elem(state, i), high))
+        |> put_elem(i + 25, bxor(elem(state, i + 25), low))
+      end)
 
-    for lane <- Enum.take(state, 4), into: <<>>, do: <<lane::little-64>>
+    absorb(rest, Enum.reduce(@round_constants, state, &round/2))
   end
 
-  defp absorb(state, block) do
-    lanes = for <<lane::little-64 <- block>>, do: lane
-    {first, rest} = Enum.split(state, length(lanes))
-    Enum.zip_with(first, lanes, &bxor/2) ++ rest
+  defp absorb(<<>>, state), do: state
+
+  # One round, generated from the tables, with lane (x, y) at index x + 5 * y in
+  # variables: theta, then rho and pi, which move lane (x, y) to (y, 2x + 3y), then chi
+  # and iota. Every operation works on both halves of a lane.
+  lane = &{Macro.var(:"#{&1}#{&2}_high", __MODULE__), Macro.var(:"#{&1}#{&2}_low", __MODULE__)}
+
+  # A half shifted left, without going past 32 bits.
+  shift = &quote(do: (unquote(&1) &&& unquote((1 <<< (32 - &2)) - 1)) <<< unquote(&2))
+
+  # Past 32 bits, the halves swap first.
+  rotate = fn
+    {high, low}, 0 ->
+      {high, low}
+
+    {high, low}, 32 ->
+      {low, high}
+
+    {high, low}, by ->
+      {high, low, by} = if by < 32, do: {high, low, by}, else: {low, high, by - 32}
+
+      {quote(do: unquote(shift.(high, by)) ||| unquote(low) >>> unquote(32 - by)),
+       quote(do: unquote(shift.(low, by)) ||| unquote(high) >>> unquote(32 - by))}
   end
 
-  defp permute(state), do: Enum.reduce(@round_constants, state, &round/2)
-
-  defp round(constant, state) do
-    a = List.to_tuple(state)
-    c = for x <- 0..4, do: Enum.reduce(0..4, 0, &bxor(&2, elem(a, x + 5 * &1)))
-    c = List.to_tuple(c)
-    d = for x <- 0..4, do: bxor(elem(c, rem(x + 4, 5)), rotate(elem(c, rem(x + 1, 5)), 1))
-    d = List.to_tuple(d)
-
-    # Theta, then rho and pi: lane (x, y) moves to (y, 2x + 3y).
-    b =
-      for i <- 0..24, into: %{} do
-        {x, y} = {rem(i, 5), div(i, 5)}
-        lane = bxor(elem(a, i), elem(d, x))
-        {y + 5 * rem(2 * x + 3 * y, 5), rotate(lane, elem(@rotations, i))}
-      end
-
-    [first | rest] =
-      for i <- 0..24 do
-        {x, y} = {rem(i, 5), div(i, 5)}
-        not_next = bxor(b[rem(x + 1, 5) + 5 * y], @mask)
-        bxor(b[i], band(not_next, b[rem(x + 2, 5) + 5 * y]))
-      end
-
-    [bxor(first, constant) | rest]
+  bind = fn {high, low}, {high_value, low_value} ->
+    quote do
+      unquote(high) = unquote(high_value)
+      unquote(low) = unquote(low_value)
+    end
   end
 
-  defp rotate(lane, by), do: band(lane <<< by ||| lane >>> (64 - by), @mask)
+  xor = fn {h1, l1}, {h2, l2} ->
+    {quote(do: bxor(unquote(h1), unquote(h2))), quote(do: bxor(unquote(l1), unquote(l2)))}
+  end
+
+  theta =
+    for x <- 0..4 do
+      bind.(lane.(:c, x), 0..4 |> Enum.map(&lane.(:a, x + 5 * &1)) |> Enum.reduce(&xor.(&2, &1)))
+    end ++
+      for x <- 0..4 do
+        bind.(lane.(:d, x), xor.(lane.(:c, rem(x + 4, 5)), rotate.(lane.(:c, rem(x + 1, 5)), 1)))
+      end
+
+  rho_pi =
+    for i <- 0..24 do
+      {x, y} = {rem(i, 5), div(i, 5)}
+
+      quote do
+        unquote(bind.(lane.(:e, i), xor.(lane.(:a, i), lane.(:d, x))))
+
+        unquote(
+          bind.(
+            lane.(:b, y + 5 * rem(2 * x + 3 * y, 5)),
+            rotate.(lane.(:e, i), elem(@rotations, i))
+          )
+        )
+      end
+    end
+
+  chi =
+    for i <- 0..24 do
+      {x, y} = {rem(i, 5), div(i, 5)}
+      {high, low} = lane.(:b, i)
+      {next_high, next_low} = lane.(:b, rem(x + 1, 5) + 5 * y)
+      {after_high, after_low} = lane.(:b, rem(x + 2, 5) + 5 * y)
+
+      {quote(do: bxor(unquote(high), band(bxor(unquote(next_high), @mask), unquote(after_high)))),
+       quote(do: bxor(unquote(low), band(bxor(unquote(next_low), @mask), unquote(after_low))))}
+    end
+
+  [{first_high, first_low} | rest] = chi
+  {highs, lows} = Enum.unzip(rest)
+  {state_highs, state_lows} = 0..24 |> Enum.map(&lane.(:a, &1)) |> Enum.unzip()
+
+  defp round(
+         {constant_high, constant_low},
+         {unquote_splicing(state_highs), unquote_splicing(state_lows)}
+       ) do
+    unquote_splicing(theta)
+    unquote_splicing(rho_pi)
+
+    {bxor(unquote(first_high), constant_high), unquote_splicing(highs),
+     bxor(unquote(first_low), constant_low), unquote_splicing(lows)}
+  end
 end

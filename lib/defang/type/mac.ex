@@ -25,7 +25,12 @@ defmodule Defang.Type.MAC do
         do: <<char>>
 
     value = for(<<pair::binary-2 <- digits>>, do: pair) |> Enum.join(":")
-    confidence = if candidate =~ ~r/\A[0-9.]+\z/, do: :low, else: :high
+
+    confidence =
+      if candidate |> String.to_charlist() |> Enum.all?(&(&1 in ~c"0123456789.")),
+        do: :low,
+        else: :high
+
     {:mac, value, byte_size(candidate), confidence: confidence}
   end
 end
