@@ -39,7 +39,15 @@ defmodule Defang.LinearTimeTest do
         tokens: "[.]",
         escapes: "\\n",
         escaped_slashes: "\\/",
-        invalid: <<0xFF>>
+        invalid: <<0xFF>>,
+        cves: "CVE-2021-1234 ",
+        attack_ids: "G0007 ",
+        attack_context: "MITRE G0007 ",
+        asns: "AS1 ",
+        macs: "00:11:22:33:44:55 ",
+        pairs: "00:",
+        bitcoin: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa ",
+        monero_like: "4" <> String.duplicate("z", 94) <> " "
       ] do
     @tag timeout: 10_000
     test "many #{name}" do

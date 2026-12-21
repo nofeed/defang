@@ -7,7 +7,35 @@ defmodule Defang.Generators do
   @tlds ~w(com net org info io ru cn co.uk xyz)
 
   @doc "An indicator as {type, value}, in normalised form."
-  def indicator, do: one_of([ipv4(), ipv4_cidr(), ipv6(), domain(), url(), email(), hash()])
+  def indicator do
+    one_of([ipv4(), ipv4_cidr(), ipv6(), domain(), url(), email(), hash(), identifier()])
+  end
+
+  @doc "CVEs, ATT&CK identifiers, autonomous systems, MAC addresses and wallets."
+  def identifier do
+    one_of([
+      map(integer(1999..2030) |> bind(&tuple({constant(&1), integer(1000..9_999_999)})), fn {year,
+                                                                                             n} ->
+        {:cve, "CVE-#{year}-#{String.pad_leading("#{n}", 4, "0")}"}
+      end),
+      map(member_of(~w(T1059 T1059.001 TA0001)), &{:mitre_attack, &1}),
+      map(integer(1..4_294_967_295), &{:asn, "AS#{&1}"}),
+      map(list_of(integer(0..255), length: 6), fn bytes ->
+        {:mac,
+         Enum.map_join(
+           bytes,
+           ":",
+           &(&1 |> Integer.to_string(16) |> String.pad_leading(2, "0") |> String.downcase())
+         )}
+      end),
+      member_of(
+        bitcoin: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+        bitcoin: "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+        monero:
+          "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"
+      )
+    ])
+  end
 
   def ipv4 do
     gen(all octets <- list_of(integer(0..255), length: 4), do: {:ipv4, Enum.join(octets, ".")})

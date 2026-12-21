@@ -97,7 +97,7 @@ defmodule Defang.Type.IPTest do
           "g::1x",
           "%20::1"
         ] do
-      assert found(text) == [], text
+      assert found(text, types: [:ipv6, :ipv6_cidr]) == [], text
     end
   end
 

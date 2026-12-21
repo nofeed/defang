@@ -11,7 +11,7 @@ defmodule DefangTest do
     test "are validated" do
       for opts <- [
             [unknown: 1],
-            [types: [:cve]],
+            [types: [:onion]],
             [types: :ipv4],
             [refang: nil],
             [nested: "yes"]
@@ -235,6 +235,12 @@ defmodule DefangTest do
     end
 
     assert found("fe80::/10.") == [ipv6_cidr: "fe80::/10"]
+  end
+
+  test "the port of a URL is not the start of an IPv4 address" do
+    assert found("http://evil.com:1.2.3.4") == [url: "http://evil.com", ipv4: "1.2.3.4"]
+    assert Defang.defang("http://evil.com:1.2.3.4") == "hxxp://evil[.]com:1[.]2[.]3[.]4"
+    assert found("http://evil.com:8080. Then") == [url: "http://evil.com:8080"]
   end
 
   test "unique/1 tells types apart" do

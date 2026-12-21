@@ -18,6 +18,13 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     | `:url` | `url` |
     | `:email` | `email-addr` |
     | `:md5`, `:sha1`, `:sha256`, `:sha512` | `file`, with one entry in `hashes` |
+    | `:cve` | `vulnerability`, with `vulnerability/1` |
+    | `:cve`, `:mitre_attack` | an external reference, with `external_reference/1` |
+
+    stix has no objects yet for autonomous systems and MAC addresses, and STIX has
+    none for cryptocurrency addresses. These types, and CVEs and ATT&CK identifiers,
+    which are not observables, are the error `{:unsupported, type}` in
+    `observable/1` and `pattern/1`.
 
     Objects are built from the refanged `value`, never `raw`, so a defanged
     indicator gets the same identifier as the live one. Their identifiers are
@@ -28,12 +35,28 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     """
 
     alias Defang.Match
-    alias Stix.V21.{DomainName, EmailAddr, File, IPv4Addr, IPv6Addr, URL}
+
+    alias Stix.V21.{
+      DomainName,
+      EmailAddr,
+      ExternalReference,
+      File,
+      IPv4Addr,
+      IPv6Addr,
+      URL,
+      Vulnerability
+    }
 
     @type observable ::
             IPv4Addr.t() | IPv6Addr.t() | DomainName.t() | URL.t() | EmailAddr.t() | File.t()
 
+    @type error :: Stix.Error.t() | {:unsupported, Match.type()}
+
     @hashes %{md5: "MD5", sha1: "SHA-1", sha256: "SHA-256", sha512: "SHA-512"}
+    @sources %{cve: "cve", mitre_attack: "mitre-attack"}
+
+    # The UUIDv5 of "https://github.com/nofeed/defang" in the URL namespace (RFC 9562).
+    @namespace <<0x57B7C98A37645DC58ABFAAB4706BFB97::128>>
 
     @modules %{
       ipv4: IPv4Addr,
@@ -56,11 +79,14 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     It is an error if stix refuses the value. The value is not changed to pass
     stix's checks.
     """
-    @spec observable(Match.t()) :: {:ok, observable()} | {:error, Stix.Error.t()}
+    @spec observable(Match.t()) :: {:ok, observable()} | {:error, error()}
     def observable(%Match{type: type, value: value}) when is_map_key(@hashes, type),
       do: File.new(hashes: %{@hashes[type] => value})
 
-    def observable(%Match{type: type, value: value}), do: @modules[type].new(value: value)
+    def observable(%Match{type: type, value: value}) when is_map_key(@modules, type),
+      do: @modules[type].new(value: value)
+
+    def observable(%Match{type: type}), do: {:error, {:unsupported, type}}
 
     @doc """
     Builds the STIX objects of several matches, and lists those stix refuses.
@@ -72,7 +98,7 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
         iex> Enum.map(objects, & &1.type)
         ["domain-name", "ipv4-addr", "file"]
     """
-    @spec observables([Match.t()]) :: {[observable()], [{Match.t(), Stix.Error.t()}]}
+    @spec observables([Match.t()]) :: {[observable()], [{Match.t(), error()}]}
     def observables(matches) do
       # The same type and value always give the same object, or the same error.
       built = Map.new(Defang.unique(matches), &{{&1.type, &1.value}, observable(&1)})
@@ -102,7 +128,7 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     policy for what is worth indicating.
     """
     @spec pattern(Match.t() | [Match.t()]) ::
-            {:ok, Stix.Pattern.t()} | {:error, Stix.Error.t() | {:unsupported, :cidr} | :empty}
+            {:ok, Stix.Pattern.t()} | {:error, error() | {:unsupported, :cidr} | :empty}
     def pattern(%Match{} = match), do: pattern([match])
     def pattern([]), do: {:error, :empty}
 
@@ -115,16 +141,67 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     end
 
     @doc """
-    Like `pattern/1`, as text.
+    Like `pattern/1`, as text. stix 0.4 and later check the pattern of an
+    indicator when building it, and accept this text.
 
         iex> [match] = Defang.extract("hxxp://evil[.]com/it's")
         iex> Defang.Stix.pattern_text(match)
         {:ok, "[url:value = 'http://evil.com/it\\\\'s']"}
     """
     @spec pattern_text(Match.t() | [Match.t()]) ::
-            {:ok, String.t()} | {:error, Stix.Error.t() | {:unsupported, :cidr} | :empty}
+            {:ok, String.t()} | {:error, error() | {:unsupported, :cidr} | :empty}
     def pattern_text(matches) do
       with {:ok, pattern} <- pattern(matches), do: {:ok, Stix.Pattern.encode(pattern)}
+    end
+
+    @doc """
+    Builds the vulnerability of a CVE, named by its identifier.
+
+        iex> [match] = Defang.extract("Heartbleed, cve-2014-0160")
+        iex> {:ok, vulnerability} = Defang.Stix.vulnerability(match)
+        iex> {vulnerability.id, vulnerability.name}
+        {"vulnerability--200dadae-1349-5a84-bfb0-af99f45f9be6", "CVE-2014-0160"}
+
+    STIX gives vulnerabilities random identifiers. This one is the same for the same
+    CVE, whatever text it comes from: the UUIDv5 of the CVE identifier in the
+    namespace `57b7c98a-3764-5dc5-8abf-aab4706bfb97`. That is defang's convention,
+    not STIX's. `created` and `modified` are when it is built.
+    """
+    @spec vulnerability(Match.t()) :: {:ok, Vulnerability.t()} | {:error, error()}
+    def vulnerability(%Match{type: :cve, value: id} = match) do
+      with {:ok, reference} <- external_reference(match) do
+        Vulnerability.new(
+          id: "vulnerability--" <> uuid5(id),
+          name: id,
+          external_references: [reference]
+        )
+      end
+    end
+
+    def vulnerability(%Match{type: type}), do: {:error, {:unsupported, type}}
+
+    @doc """
+    Builds the external reference of a CVE or a MITRE ATT&CK identifier, for the
+    caller to add to an object.
+
+        iex> [match] = Defang.extract("MITRE ATT&CK T1059.001")
+        iex> {:ok, reference} = Defang.Stix.external_reference(match)
+        iex> {reference.source_name, reference.external_id}
+        {"mitre-attack", "T1059.001"}
+    """
+    @spec external_reference(Match.t()) :: {:ok, ExternalReference.t()} | {:error, error()}
+    def external_reference(%Match{type: type, value: value}) when is_map_key(@sources, type),
+      do: ExternalReference.new(source_name: @sources[type], external_id: value)
+
+    def external_reference(%Match{type: type}), do: {:error, {:unsupported, type}}
+
+    # RFC 9562: version 5 from SHA-1.
+    defp uuid5(name) do
+      <<a::48, _::4, b::12, _::2, c::62, _::binary>> = :crypto.hash(:sha, @namespace <> name)
+      <<p1::32, p2::16, p3::16, p4::16, p5::48>> = <<a::48, 5::4, b::12, 2::2, c::62>>
+
+      [<<p1::32>>, <<p2::16>>, <<p3::16>>, <<p4::16>>, <<p5::48>>]
+      |> Enum.map_join("-", &Base.encode16(&1, case: :lower))
     end
 
     defp comparisons(matches) do
