@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: every check, with the locked stix
+          - name: every check with the locked stix
             run: devenv test
           # stix is optional: defang compiles and works without it.
           - name: without stix
