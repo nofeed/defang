@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
+### Added
+
+- `Defang.defang/2` defangs one value of a known type, without checking it: `evil.zz` gives
+  `evil[.]zz`, although `defang/1` leaves it live. IPv6 addresses get every colon in brackets,
+  `2001[:]db8[:][:]1`, which `refang/1` already restores. Other types come back as they are.
+
+### Changed
+
+- The roadmap ends at 1.0 with a frozen API. The features once planned for 0.4 to 0.6 wait until
+  a user needs them.
+
 ## [0.3.1] - 2026-12-21
 
 ### Changed
@@ -119,7 +132,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nofeed/defang/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/nofeed/defang/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nofeed/defang/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/nofeed/defang/compare/v0.2.0...v0.2.1

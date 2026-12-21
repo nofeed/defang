@@ -19,6 +19,7 @@ defmodule Defang do
   @modules @network ++
              [Type.Hash, Type.CVE, Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero]
   @types Enum.flat_map(@modules, & &1.types())
+  @network_types Enum.flat_map(@network, & &1.types())
 
   @type option ::
           {:types, [Match.type()]}
@@ -206,9 +207,42 @@ defmodule Defang do
     defanged =
       if source.edits == {}, do: escaped, else: escape(escaped, Refang.identity(escaped))
 
+    hxxp(defanged)
+  end
+
+  @doc """
+  Defangs one value of a known type, such as a value that `extract/2` returned before
+  and that was stored. Unlike `defang/1`, it does not check the value: a domain is
+  defanged whatever its top-level domain.
+
+      iex> Defang.defang(:domain, "evil.zz")
+      "evil[.]zz"
+      iex> Defang.defang(:url, "https://evil.local/a.php")
+      "hxxps://evil[.]local/a[.]php"
+      iex> Defang.defang(:ipv6_cidr, "2001:db8::/32")
+      "2001[:]db8[:][:]/32"
+      iex> Defang.defang(:sha1, "da39a3ee5e6b4b0d3255bfef95601890afd80709")
+      "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+
+  URLs, domains, email addresses and IPv4 addresses and networks get the form of
+  `defang/1`. IPv6 addresses and networks have every colon in brackets, and every dot
+  of an IPv4 address at their end. Other types come back as they are. A value that was
+  already defanged gets the same form, and `refang/1` restores the value.
+  """
+  @spec defang(Match.type(), binary()) :: binary()
+  def defang(type, value) when type in [:ipv6, :ipv6_cidr] and is_binary(value),
+    do: value |> refang() |> String.replace([".", ":"], &"[#{&1}]")
+
+  def defang(type, value) when type in @network_types and is_binary(value),
+    do: value |> refang() |> String.replace([".", "@"], &"[#{&1}]") |> hxxp()
+
+  def defang(type, value) when type in @types and is_binary(value), do: value
+
+  # Every `http`, `https` and `ftp` scheme.
+  defp hxxp(text) do
     Regex.replace(
       ~r/(?:(?<![A-Za-z0-9])|(?<=#{@escape}))(?:https?|ftp)(?=:\\?\/\\?\/)/i,
-      defanged,
+      text,
       &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
     )
   end
