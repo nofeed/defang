@@ -18,6 +18,11 @@ inputs =
     {name, unit |> String.duplicate(copies) |> binary_part(0, 1_000_000)}
   end
 
+# Monero-like strings, made so that each one needs a Keccak-256 hash.
+Code.require_file("test/support/generators.ex")
+monero = Defang.Generators.crafted_monero() |> Enum.take(10_500) |> Enum.join(" ")
+inputs = Map.put(inputs, "crafted Monero addresses, 1 MB", binary_part(monero, 0, 1_000_000))
+
 IO.puts("#{length(Defang.extract(inputs["mixed, 1 MB"]))} indicators in the mixed text")
 
 Benchee.run(

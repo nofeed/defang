@@ -64,6 +64,13 @@ defmodule Defang.LinearTimeTest do
       end
     end
   end
+
+  # Each one reaches Keccak-256.
+  @tag timeout: 10_000
+  test "many crafted Monero addresses" do
+    text = Defang.Generators.crafted_monero() |> Enum.take(div(@size, 96)) |> Enum.join(" ")
+    assert Defang.extract(text) == []
+  end
 end
 
 defmodule Defang.LargeInputTest do

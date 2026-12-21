@@ -8,7 +8,8 @@ SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous sy
 addresses, and Bitcoin and Monero addresses. It can turn them into STIX 2.1 objects and patterns.
 
 Requires Elixir 1.20 or later. It has no runtime dependencies: the STIX mapping needs
-[stix](https://hex.pm/packages/stix), which is optional.
+[stix](https://hex.pm/packages/stix), which is optional. The checksum of Bitcoin addresses needs
+OTP's `:crypto` application, which OTP built without OpenSSL lacks.
 
 ## Installation
 
@@ -88,9 +89,10 @@ Defang.Stix.pattern_text(matches)
 | `:cve` | `vulnerability`, with `Defang.Stix.vulnerability/1` | none |
 | `:cve`, `:mitre_attack` | an external reference, with `Defang.Stix.external_reference/1` | none |
 
-Autonomous systems and MAC addresses wait for stix to have their objects, and STIX has none for
-Bitcoin and Monero addresses. `observable/1` and `pattern/1` return `{:error, {:unsupported, type}}`
-for these, and for CVEs and ATT&CK identifiers, which are not observables.
+stix has no objects yet for autonomous systems and MAC addresses, and STIX has none for Bitcoin and
+Monero addresses. For these types, and for CVEs and ATT&CK identifiers, which are not observables,
+`observable/1` and `pattern/1` return `{:error, {:unsupported, type}}`. `vulnerability/1` and
+`external_reference/1` return the same error for any type they don't build.
 
 - Objects are built from the refanged `value`, so a defanged indicator gets the same identifier as
   the live one. Identifiers are computed from the value, as STIX section 2.9 says.
@@ -104,8 +106,8 @@ for these, and for CVEs and ATT&CK identifiers, which are not observables.
   indicating.
 - A vulnerability has the same identifier for the same CVE, from any text: the UUIDv5 of the CVE
   in the namespace `57b7c98a-3764-5dc5-8abf-aab4706bfb97`. STIX gives vulnerabilities random
-  identifiers, so this is defang's convention. An ATT&CK identifier is only a reference, as its
-  name, which an attack pattern needs, is not in the text.
+  identifiers, so this is defang's convention. An ATT&CK identifier becomes only an external
+  reference: an attack pattern needs a name, and the text has only the identifier.
 
 ## Defanged forms
 
@@ -175,7 +177,8 @@ caller decides.
   `ATT&CK` is in the 128 bytes before them, on the same line.
 - **Autonomous systems** are `AS` or `ASN` and a number of 32 bits: `AS13335`, `ASN 13335` and
   `ASN:13335` give `AS13335`. Numbers for documentation, private use and reserved ones are tagged.
-  Below 1000 their confidence is `:low`: `AS2` is also a protocol, and `ASN1` a notation.
+  Below 1000 their confidence is `:low`: `AS2` is also a protocol and `AS400` a computer, and
+  `ASN1`, as in ASN.1, is read as `AS1`.
 - **MAC addresses** are six pairs of hexadecimal digits separated by colons or by hyphens, or three
   groups of four separated by dots. A longer run of pairs, such as a fingerprint, is not one. The
   dotted form with digits only, such as `2023.1105.1200`, has confidence `:low`.
@@ -209,7 +212,8 @@ These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by mach
 for text made to be slow. `defang/1` reads the text twice if it has anything defanged.
 
 Densely packed URLs are the worst case. They take about 2.7 times as long as mixed text in
-`extract/1`, and 1 MB of them also takes 190 MB of memory. For untrusted input, limit the size and run
+`extract/1`, and 1 MB of them also takes 190 MB of memory. Strings made to look like Monero
+addresses, which each need a Keccak-256 hash, take about as long as mixed text. For untrusted input, limit the size and run
 the extraction with a timeout.
 
 ## Roadmap

@@ -22,9 +22,10 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     | `:cve`, `:mitre_attack` | an external reference, with `external_reference/1` |
 
     stix has no objects yet for autonomous systems and MAC addresses, and STIX has
-    none for cryptocurrency addresses. These types, and CVEs and ATT&CK identifiers,
-    which are not observables, are the error `{:unsupported, type}` in
-    `observable/1` and `pattern/1`.
+    none for cryptocurrency addresses. For these types, and for CVEs and ATT&CK
+    identifiers, which are not observables, `observable/1` and `pattern/1` return
+    `{:error, {:unsupported, type}}`. `vulnerability/1` and `external_reference/1`
+    return the same error for any type they don't build.
 
     Objects are built from the refanged `value`, never `raw`, so a defanged
     indicator gets the same identifier as the live one. Their identifiers are

@@ -18,7 +18,7 @@ defmodule Defang.Type.ASN do
   end
 
   defp parse(candidate, _before) do
-    [digits] = Regex.run(~r/[0-9]+\z/, candidate)
+    digits = for <<char <- candidate>>, char in ?0..?9, into: "", do: <<char>>
     number = String.to_integer(digits)
 
     if number <= 0xFFFFFFFF,

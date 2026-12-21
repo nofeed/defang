@@ -30,6 +30,30 @@ defmodule Defang.Type.IdentifiersTest do
     end
   end
 
+  test "ATT&CK identifiers have 0 or 1 as their first digit" do
+    assert found("Model T1000 and Lenovo T4600") == [mitre_attack: "T1000"]
+
+    for text <- ~w(T4600 T2023 TA0201 G5000 S2000 M2020) do
+      assert found(text) == [], text
+    end
+
+    for {text, confidence} <- [
+          {"T1059", :high},
+          {"T1059.001", :high},
+          {"T0866", :high},
+          {"TA0001", :high},
+          {"TA0108", :high},
+          {"G0007", :low},
+          {"G1015", :low},
+          {"S0154", :low},
+          {"S1062", :low},
+          {"M1036", :low},
+          {"M0801", :low}
+        ] do
+      assert [%{value: ^text, confidence: ^confidence}] = Defang.extract(text), text
+    end
+  end
+
   test "groups, software and mitigations have low confidence without MITRE or ATT&CK" do
     for {text, confidence} <- [
           {"APT28 is G0007", :low},

@@ -6,12 +6,28 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-21
+
+### Changed
+
+- MITRE ATT&CK identifiers need 0 or 1 as their first digit, as all of ATT&CK's have: `T4600`,
+  `G5000` and `M2020` are no longer found, so `extract/2` can return fewer matches.
+
+### Fixed
+
+- Keccak-256, for the checksum of Monero addresses, is about 25 times as fast. 1 MB of strings
+  made to look like Monero addresses took 2.2 s in `extract/1`, more than any other input, and
+  now takes 0.34 s.
+- Autonomous systems, ATT&CK identifiers and MAC addresses no longer compile a regular expression
+  for each candidate.
+- The README says that Bitcoin addresses need OTP's `:crypto`, and that `ASN1` is read as `AS1`.
+
 ## [0.3.0] - 2026-12-21
 
 ### Changed
 
 - `extract/2` finds the new types below by default, so it returns more matches. Pass `:types` to
-  keep the earlier ones only. `00:15:5d:01:ca:05` was nothing and is now a MAC address.
+  keep the earlier ones only. `00:15:5d:01:ca:05`, for example, is now found as a MAC address.
 - `Defang.Stix.observable/1`, `observables/1` and `pattern/1` return `{:error, {:unsupported, type}}`
   for the new types, which have no observable in stix.
 - Works with stix 0.4, with no change in behaviour. An indicator built from the text of
@@ -103,7 +119,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/nofeed/defang/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nofeed/defang/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/nofeed/defang/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/nofeed/defang/compare/v0.1.1...v0.2.0
