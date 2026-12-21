@@ -85,6 +85,5 @@ defmodule Defang.Keccak do
     [bxor(first, constant) | rest]
   end
 
-  defp rotate(lane, 0), do: lane
   defp rotate(lane, by), do: band(lane <<< by ||| lane >>> (64 - by), @mask)
 end

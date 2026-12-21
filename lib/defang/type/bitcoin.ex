@@ -53,7 +53,6 @@ defmodule Defang.Type.Bitcoin do
     address = String.downcase(candidate, :ascii)
 
     with true <- candidate in [address, String.upcase(candidate, :ascii)],
-         true <- byte_size(address) <= 90,
          "bc1" <> data = address,
          values = for(<<char <- data>>, do: @values[char]),
          {:ok, version, program} <- witness(values),

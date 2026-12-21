@@ -39,7 +39,10 @@ defmodule Defang.Type.IdentifiersTest do
           {"see https://attack.mitre.org/groups/G0007/", :high},
           {"MITRE ATT&CK\nG0007", :low},
           {"att&ck: M1036", :high},
-          {"T1059 and TA0001", :high}
+          {"T1059 and TA0001", :high},
+          # The context is the 128 bytes before.
+          {"MITRE" <> String.duplicate(" ", 123) <> "G0007", :high},
+          {"MITRE" <> String.duplicate(" ", 124) <> "G0007", :low}
         ] do
       assert [%{type: :mitre_attack} | _] = matches = Defang.extract(text, types: [:mitre_attack])
       assert Enum.all?(matches, &(&1.confidence == confidence)), text
@@ -62,10 +65,19 @@ defmodule Defang.Type.IdentifiersTest do
 
   test "autonomous systems that are not on the internet are tagged" do
     for {number, tags} <- [
+          {64_495, []},
           {64_496, [:documentation]},
+          {64_511, [:documentation]},
+          {65_536, [:documentation]},
           {65_551, [:documentation]},
           {64_512, [:private]},
+          {65_534, [:private]},
+          {4_199_999_999, []},
           {4_200_000_000, [:private]},
+          {4_294_967_294, [:private]},
+          {65_552, [:reserved]},
+          {131_071, [:reserved]},
+          {131_072, []},
           {0, [:reserved]},
           {23_456, [:reserved]},
           {65_535, [:reserved]},
