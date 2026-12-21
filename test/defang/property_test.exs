@@ -41,7 +41,7 @@ defmodule Defang.PropertyTest do
           [" ", "\n", "\u200B", "\\n", "\\/", "\\u003c", <<0xFF>>, <<0xE3, 0x80>>]
       )
 
-    check all pieces <- list_of(pieces, max_length: 30), max_runs: 2000 do
+    check all pieces <- list_of(pieces, max_length: 30), max_runs: 5000 do
       text = IO.iodata_to_binary(pieces)
       defanged = Defang.defang(text)
       refute defanged =~ ~r/(?<![A-Za-z0-9])(https?|ftp):\/\//i

@@ -69,12 +69,19 @@ defmodule Defang.Type.Domain do
   # Dotted names in code and of internal hosts also start with what could be a domain:
   # System.Net.WebClient, com.android.vending, printer.company.local.
   defp shortenable?({[first | _] = kept, removed}) do
-    String.downcase(first, :ascii) not in @package_roots and Enum.all?(kept, &single_case?/1) and
+    String.downcase(first, :ascii) not in @package_roots and
+      (Enum.all?(kept, &single_case?/1) or sentence_start?(kept)) and
       not Enum.any?(removed, &(String.downcase(&1, :ascii) in @private_suffixes))
   end
 
   defp single_case?(label),
     do: label in [String.downcase(label, :ascii), String.upcase(label, :ascii)]
+
+  # Evil.com.Then: only the first label has a capital, its first letter.
+  defp sentence_start?([<<char, rest::binary>> | labels]) when char in ?A..?Z,
+    do: Enum.all?([rest | labels], &(&1 == String.downcase(&1, :ascii)))
+
+  defp sentence_start?(_kept), do: false
 
   # Not in the IANA list, because it is not in the DNS. The name encodes the key of the
   # service in base 32: 56 characters, or 16 in the old version.

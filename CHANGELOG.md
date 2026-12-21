@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-21
+
+### Changed
+
+- A domain at the start of a sentence, followed by a dot and a word, is found: `Evil.com.Then`
+  gives `evil.com` with `:low` confidence, and `defang/1` defangs it. Only the first label can
+  start with a capital, so names in code, such as `System.Net.WebClient`, still give nothing.
+
+### Fixed
+
+- The prefix of an IPv6 network took the start of an IPv4 address: `fe80::1/1.2.3.4` gave the
+  network `fe80::1/1`, and `defang/1` left `1.2.3.4` live. It now gives both addresses.
+- `Defang.Stix.observables/1` and `Defang.Stix.pattern/1` build each type and value once.
+  `observables/1` takes 6 ms instead of 280 ms for the mixed text of the benchmark.
+- `Defang.Stix.pattern/1` and `pattern_text/1` return `{:error, :empty}` for an empty list. They raised
+  `FunctionClauseError`.
+
 ## [0.2.0] - 2026-12-21
 
 Extraction, values, tags and confidence are the same as in 0.1.1.
@@ -61,7 +78,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/nofeed/defang/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/nofeed/defang/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/nofeed/defang/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/nofeed/defang/releases/tag/v0.1.0

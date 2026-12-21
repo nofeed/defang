@@ -114,6 +114,20 @@ defmodule Defang.Type.DomainTest do
     assert found("1.2.3.4.5") == []
   end
 
+  test "a domain at the start of a sentence is shortened" do
+    for {text, value} <- [{"Evil.com.Then", "evil.com"}, {"Evil.co.uk.Then", "evil.co.uk"}] do
+      assert [%{type: :domain, value: ^value, confidence: :low}] = Defang.extract(text)
+    end
+
+    assert Defang.defang("Evil.com.Then he left") == "Evil[.]com.Then he left"
+    assert found("Evil.com.x") == [domain: "evil.com"]
+
+    # Only the first label, and only in title case, unlike names in code.
+    for text <- ["EviL.com.Then", "Evil.Com.Then", "Evil.COM.Then", "Microsoft.Win32.Registry"] do
+      assert found(text) == [], text
+    end
+  end
+
   test "code and internal names are not shortened to a domain" do
     for text <- [
           "New-Object System.Net.WebClient",
@@ -142,7 +156,6 @@ defmodule Defang.Type.DomainTest do
     end
 
     assert found("Www.Evil.com") == [domain: "www.evil.com"]
-    assert found("Evil.com.x") == []
   end
 
   test "a shortened name has low confidence" do

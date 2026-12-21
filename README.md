@@ -16,7 +16,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.2.0"}
+    {:defang, "~> 0.2.1"}
   ]
 end
 ```
@@ -63,6 +63,9 @@ defang does not install: add it next to defang.
 {:stix, "~> 0.3"}
 ```
 
+`Defang.Stix` is compiled with defang, so a project that adds stix later has to compile defang
+again: `mix deps.compile defang --force`.
+
 ```elixir
 matches = Defang.extract("Beacons to 198.51.100[.]3 and evil[.]com")
 
@@ -89,7 +92,7 @@ Defang.Stix.pattern_text(matches)
 - stix refuses some values that defang finds, such as URLs with `[` or a `%` that does not start an
   escape. They are returned as errors, and values are never changed to pass.
 - A pattern has one observation for each value, joined by `OR`. Networks are refused: `=` matches
-  only an object whose value is that network, so they wait for `ISSUBSET` in stix 1.0.
+  only an object whose value is that network, so they wait for `ISSUBSET` in stix 0.7.
 - Indicators are not built: they need a producer, a start date and a policy for what is worth
   indicating.
 
@@ -132,7 +135,10 @@ caller decides.
   URLs. Code and internal names look the same, so this needs three things:
   - What is cut has none of the labels `local`, `localdomain`, `lan`, `internal`, `intranet`, `corp`,
     `home` and `arpa`, as in `printer.company.local`.
-  - Each label that is kept is in lower case or in upper case, unlike `System.Net.WebClient`.
+  - Each label that is kept is in lower case or in upper case, unlike `System.Net.WebClient`. The
+    first label can also start with a capital, as at the start of a sentence, if the others are in
+    lower case: `Evil.com.Then` gives `evil.com`. Names in any other mix of cases, such as
+    `EviL.com.x`, are not cut, on purpose: that is how names in code look.
   - The first label is not one that package names start with: `com`, `org`, `net`, `edu`, `gov`, `io`,
     `java`, `javax` and `android`, as in `org.apache.commons.io.FileUtils`.
 - **Onion services** need a name of 56 characters, or 16 in the old version.
@@ -169,7 +175,8 @@ caller decides.
 | `a.b `, repeated: 250,000 invalid domains | 0.42 s | 0.44 s |
 | `hxxp://a.sh `, repeated: 83,333 URLs | 0.94 s | 1.50 s |
 
-`Defang.Stix.observables/1` takes 0.27 s for the 15,936 indicators of the mixed text.
+`Defang.Stix.observables/1` takes 6 ms for the 15,936 indicators of the mixed text, which are
+28 distinct objects: each type and value is built once.
 
 These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by machine. Run
 `mix run bench/extract.exs` to measure them. Time grows in proportion to the size of the text, also
@@ -184,15 +191,19 @@ the extraction with a timeout.
 Extraction stays pure and without dependencies, and STIX stays optional. Behaviour changes are
 listed first in the changelog.
 
-- **0.3**: identifiers analysts paste: CVEs, MITRE ATT&CK techniques, autonomous systems, MAC
-  addresses, Bitcoin and Monero addresses. CVEs map to STIX vulnerabilities.
+- **0.3**: identifiers analysts paste: CVEs, MITRE ATT&CK techniques, tactics, groups, software
+  and mitigations, autonomous systems, MAC addresses, Bitcoin and Monero addresses. CVEs map to
+  STIX vulnerabilities, with the convention for their identifiers decided first.
 - **0.4**: file names, Windows and Unix paths, registry keys and user agents, each with
-  confidence rules.
-- **0.5**: internationalised domains, and allow and deny lists supplied by the caller, which tag
-  matches and never drop them.
-- **0.6**: streaming extraction for very large inputs, in bounded memory.
-- **0.9**: release candidate: the API is frozen, and fuzzed against a corpus of real pastes.
-- **1.0**: stable. STIX patterns for networks.
+  confidence rules, and a rule for file names that are also ambiguous domains.
+- **0.5**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
+  and allow and deny lists supplied by the caller, which tag matches and never drop them.
+- **0.6**: streaming extraction for very large inputs, in bounded memory, with a single-pass
+  scanner and a throughput target that includes the worst case.
+- **After stix 0.7**: STIX patterns for networks, with `ISSUBSET`.
+- **0.9**: release candidate: the API is frozen, including what `confidence: :low` means, and
+  fuzzing runs nightly in CI against a corpus of real pastes.
+- **1.0**: stable, with stix 1.0.
 
 ## Development
 

@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Every week, so that a new stix 0.x that breaks defang is seen.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,6 +27,11 @@ jobs:
               devenv shell -- bash -euc 'mix deps.get &&
               MIX_ENV=test mix compile --no-optional-deps --warnings-as-errors &&
               MIX_ENV=test mix test --no-compile --no-deps-check --warnings-as-errors'
+          # The newest stix that mix.exs accepts, also when the lock has an older one.
+          - name: with the newest stix
+            run: >-
+              devenv shell -- bash -euc 'mix deps.get && mix deps.update stix &&
+              MIX_ENV=test mix test --warnings-as-errors'
           # The oldest stix that mix.exs accepts.
           - name: with stix 0.3.0
             run: >-
