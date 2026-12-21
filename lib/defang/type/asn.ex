@@ -7,7 +7,8 @@ defmodule Defang.Type.ASN do
   @impl true
   def types, do: [:asn]
 
-  # AS13335, ASN13335, ASN 13335 or ASN:13335. The value is AS13335.
+  # AS13335, ASN13335, ASN 13335 or ASN:13335. The value is AS13335. Numbers below 1000
+  # have low confidence: they are also protocols and products, such as AS2 and ASN1.
   @impl true
   def matches(text) do
     ~r/(?<![A-Za-z0-9_])AS(?:N[ :]?)?(?:0|[1-9][0-9]{0,9})(?![A-Za-z0-9_])/
@@ -21,7 +22,9 @@ defmodule Defang.Type.ASN do
     number = String.to_integer(digits)
 
     if number <= 0xFFFFFFFF,
-      do: {:asn, "AS#{number}", byte_size(candidate), tags: tags(number)},
+      do:
+        {:asn, "AS#{number}", byte_size(candidate),
+         tags: tags(number), confidence: if(number < 1000, do: :low, else: :high)},
       else: :error
   end
 

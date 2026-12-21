@@ -63,6 +63,18 @@ defmodule Defang.Type.IdentifiersTest do
     end
   end
 
+  test "autonomous systems below 1000 have low confidence" do
+    for {text, confidence} <- [
+          {"the OpenSSL ASN1 parser", :low},
+          {"EDI over AS2", :low},
+          {"AS999", :low},
+          {"AS1000", :high},
+          {"ASN 13335", :high}
+        ] do
+      assert [%{type: :asn, confidence: ^confidence}] = Defang.extract(text), text
+    end
+  end
+
   test "autonomous systems that are not on the internet are tagged" do
     for {number, tags} <- [
           {64_495, []},
@@ -109,6 +121,17 @@ defmodule Defang.Type.IdentifiersTest do
           "x00:15:5d:01:ca:05"
         ] do
       assert found(text, types: [:mac]) == [], text
+    end
+  end
+
+  test "dotted MAC addresses of digits only have low confidence" do
+    for {text, confidence} <- [
+          {"build 2023.1105.1200", :low},
+          {"0015.5d01.ca05", :high},
+          {"00:15:50:01:20:05", :high},
+          {"00-15-50-01-20-05", :high}
+        ] do
+      assert [%{type: :mac, confidence: ^confidence}] = Defang.extract(text), text
     end
   end
 

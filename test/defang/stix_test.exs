@@ -167,6 +167,16 @@ if Code.ensure_loaded?(Defang.Stix) do
 
         assert Defang.Stix.observables(matches) ==
                  {[], Enum.map(matches, &{&1, {:unsupported, &1.type}})}
+
+        domain = one("evil.com")
+
+        for match <- [domain | matches], match.type != :cve do
+          assert Defang.Stix.vulnerability(match) == {:error, {:unsupported, match.type}}
+        end
+
+        for match <- [domain | matches], match.type not in [:cve, :mitre_attack] do
+          assert Defang.Stix.external_reference(match) == {:error, {:unsupported, match.type}}
+        end
       end
 
       test "a CVE is a vulnerability with the same identifier from any text" do

@@ -18,7 +18,8 @@ defmodule Defang.Match do
       or says "hash", for indicators cut from a longer dotted name, such as
       `evil.com` in `evil.com.Then` and `1.2.3.4` in `1.2.3.4.Then`, and for
       ATT&CK groups, software and mitigations without MITRE or ATT&CK before them
-      on the same line. Otherwise `:high`.
+      on the same line, for autonomous systems below 1000, such as `AS2`, and for
+      MAC addresses written with dots and digits only. Otherwise `:high`.
     * `tags` - see `t:tag/0`.
   """
 

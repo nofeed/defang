@@ -167,7 +167,7 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     namespace `57b7c98a-3764-5dc5-8abf-aab4706bfb97`. That is defang's convention,
     not STIX's. `created` and `modified` are when it is built.
     """
-    @spec vulnerability(Match.t()) :: {:ok, Vulnerability.t()} | {:error, Stix.Error.t()}
+    @spec vulnerability(Match.t()) :: {:ok, Vulnerability.t()} | {:error, error()}
     def vulnerability(%Match{type: :cve, value: id} = match) do
       with {:ok, reference} <- external_reference(match) do
         Vulnerability.new(
@@ -178,6 +178,8 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
       end
     end
 
+    def vulnerability(%Match{type: type}), do: {:error, {:unsupported, type}}
+
     @doc """
     Builds the external reference of a CVE or a MITRE ATT&CK identifier, for the
     caller to add to an object.
@@ -187,9 +189,11 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
         iex> {reference.source_name, reference.external_id}
         {"mitre-attack", "T1059.001"}
     """
-    @spec external_reference(Match.t()) :: {:ok, ExternalReference.t()} | {:error, Stix.Error.t()}
+    @spec external_reference(Match.t()) :: {:ok, ExternalReference.t()} | {:error, error()}
     def external_reference(%Match{type: type, value: value}) when is_map_key(@sources, type),
       do: ExternalReference.new(source_name: @sources[type], external_id: value)
+
+    def external_reference(%Match{type: type}), do: {:error, {:unsupported, type}}
 
     # RFC 9562: version 5 from SHA-1.
     defp uuid5(name) do

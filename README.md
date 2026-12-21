@@ -175,8 +175,10 @@ caller decides.
   `ATT&CK` is in the 128 bytes before them, on the same line.
 - **Autonomous systems** are `AS` or `ASN` and a number of 32 bits: `AS13335`, `ASN 13335` and
   `ASN:13335` give `AS13335`. Numbers for documentation, private use and reserved ones are tagged.
+  Below 1000 their confidence is `:low`: `AS2` is also a protocol, and `ASN1` a notation.
 - **MAC addresses** are six pairs of hexadecimal digits separated by colons or by hyphens, or three
-  groups of four separated by dots. A longer run of pairs, such as a fingerprint, is not one.
+  groups of four separated by dots. A longer run of pairs, such as a fingerprint, is not one. The
+  dotted form with digits only, such as `2023.1105.1200`, has confidence `:low`.
 - **Bitcoin and Monero addresses** of the main network are found only with a valid checksum.
 
 ## Limitations
