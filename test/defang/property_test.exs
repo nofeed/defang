@@ -4,6 +4,20 @@ defmodule Defang.PropertyTest do
 
   import Defang.Generators
 
+  # The types that `defang/1` changes.
+  @network ~w(url email domain ipv4 ipv4_cidr ipv6 ipv6_cidr)a
+
+  property "defang/2 gives a value that is not live, and that refang/1 restores" do
+    check all {type, value} <- indicator() do
+      defanged = Defang.defang(type, value)
+      assert Defang.refang(defanged) == value
+      assert Defang.defang(type, defanged) == defanged
+
+      if type in @network,
+        do: assert(Defang.extract(defanged, refang: false, nested: true, types: @network) == [])
+    end
+  end
+
   property "finds an indicator in any text, with its exact position" do
     check all {type, value} <- indicator(),
               raw <- one_of([constant(value), defanged(value)]),
@@ -67,9 +81,6 @@ defmodule Defang.PropertyTest do
       assert all -- (all -- outer) == outer
     end
   end
-
-  # The types that `defang/1` changes.
-  @network ~w(url email domain ipv4 ipv4_cidr ipv6 ipv6_cidr)a
 
   # `defang/1` leaves out the second pass when it is not needed.
   defp defang_in_two_passes(text) do

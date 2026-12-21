@@ -3,7 +3,7 @@
 Finds indicators of compromise (IOCs) in any text, defanged or not: phishing emails, alerts,
 vendor reports, chat logs. It also refangs and defangs text.
 
-Version 0.3 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
+Version 0.4 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
 SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous systems, MAC
 addresses, and Bitcoin and Monero addresses. It can turn them into STIX 2.1 objects and patterns.
 
@@ -18,7 +18,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.3.0"}
+    {:defang, "~> 0.4.0"}
   ]
 end
 ```
@@ -48,6 +48,7 @@ Defang.extract(text, nested: true)      # the URL, the domain inside it, and set
 
 Defang.refang("evil[.]com")             #=> "evil.com"
 Defang.defang("http://evil.com")        #=> "hxxp://evil[.]com"
+Defang.defang(:domain, "evil.zz")       #=> "evil[.]zz", for one stored value
 ```
 
 `extract/2` returns every occurrence, in order. `Defang.unique/1` keeps the first of each type
@@ -123,6 +124,11 @@ and around them. Full-width dots and zero-width characters inside indicators are
 
 `defang/1` escapes every dot and at sign of an indicator, also in the path of a URL, and changes
 every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not return.
+
+`defang/2` takes one value and its type, such as a value that `extract/2` returned and that was
+stored, and defangs it without checking it: `evil.zz` and `evil.local` too. IPv6 addresses get
+every colon in brackets, `2001[:]db8[:][:]1`, which `refang/1` restores. Types that are not network
+addresses come back as they are.
 
 `refang/1` also changes prose: `Meet (at) noon` becomes `Meet@noon`. Use it on indicators, not to
 show somebody's text.
@@ -221,16 +227,13 @@ the extraction with a timeout.
 Extraction stays pure and without dependencies, and STIX stays optional. Behaviour changes are
 listed first in the changelog.
 
-- **0.4**: file names, Windows and Unix paths, registry keys and user agents, each with
-  confidence rules, and a rule for file names that are also ambiguous domains.
-- **0.5**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
-  and allow and deny lists supplied by the caller, which tag matches and never drop them.
-- **0.6**: streaming extraction for very large inputs, in bounded memory, with a single-pass
-  scanner and a throughput target that includes the worst case.
-- **After stix 0.7**: STIX patterns for networks, with `ISSUBSET`.
-- **0.9**: release candidate: the API is frozen, including what `confidence: :low` means, and
+- **0.9**: release candidate. The API is frozen, including what `confidence: :low` means, and
   fuzzing runs nightly in CI against a corpus of real pastes.
 - **1.0**: stable, with stix 1.0.
+
+After 1.0, new types and features come when a user needs them. Candidates are file names, paths,
+registry keys and user agents, internationalised domains, allow and deny lists, streaming
+extraction, and STIX patterns for networks once stix supports `ISSUBSET`.
 
 ## Development
 

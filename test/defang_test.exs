@@ -248,6 +248,41 @@ defmodule DefangTest do
     assert [%{type: :domain, start: 0}, %{type: :url, start: 9}] = Defang.unique(matches)
   end
 
+  describe "defang/2" do
+    test "defangs values that extract/2 would not find" do
+      for {type, value, defanged} <- [
+            {:domain, "evil.zz", "evil[.]zz"},
+            {:domain, "evil.local", "evil[.]local"},
+            {:domain, "report.pdf", "report[.]pdf"},
+            {:url, "http://evil.local/a.php?b=c.d", "hxxp://evil[.]local/a[.]php?b=c[.]d"},
+            {:url, "FTP://bob@evil.zz/", "FXP://bob[@]evil[.]zz/"},
+            {:email, "bob.smith@evil.zz", "bob[.]smith[@]evil[.]zz"},
+            {:ipv4, "1.2.3.4", "1[.]2[.]3[.]4"},
+            {:ipv4_cidr, "1.2.3.0/24", "1[.]2[.]3[.]0/24"},
+            {:ipv6, "2001:db8::1", "2001[:]db8[:][:]1"},
+            {:ipv6, "::ffff:1.2.3.4", "[:][:]ffff[:]1[.]2[.]3[.]4"},
+            {:ipv6_cidr, "2001:db8::/32", "2001[:]db8[:][:]/32"}
+          ] do
+        assert Defang.defang(type, value) == defanged
+        assert Defang.defang(type, defanged) == defanged
+        assert Defang.refang(defanged) == value
+      end
+    end
+
+    test "leaves the other types as they are" do
+      for {type, value} <- [
+            md5: "d41d8cd98f00b204e9800998ecf8427e",
+            cve: "CVE-2014-0160",
+            mitre_attack: "T1059.001",
+            asn: "AS13335",
+            mac: "00:15:5d:01:ca:05",
+            bitcoin: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
+          ] do
+        assert Defang.defang(type, value) == value
+      end
+    end
+  end
+
   describe "defang/1" do
     test "covers every type" do
       for {text, defanged} <- [
