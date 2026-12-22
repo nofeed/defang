@@ -243,11 +243,28 @@ defmodule Defang.PropertyTest do
     end
   end
 
+  # The matches that `defang/1` escapes: the longest refanged first, then each next one that
+  # overlaps none of those kept.
+  defp escaped_matches(text, refang) do
+    text
+    |> Defang.extract(refang: refang, types: @network, nested: true)
+    |> Enum.with_index()
+    |> Enum.sort_by(fn {match, index} -> {-byte_size(Defang.refang(match.raw)), index} end)
+    |> Enum.reduce([], fn {match, _index}, kept ->
+      if Enum.any?(
+           kept,
+           &(&1.start < match.start + match.length and match.start < &1.start + &1.length)
+         ),
+         do: kept,
+         else: [match | kept]
+    end)
+    |> Enum.sort_by(& &1.start)
+  end
+
   defp defang_in_two_passes(text) do
     for refang <- [true, false], reduce: text do
       text ->
-        for match <- text |> Defang.extract(refang: refang, types: @network) |> Enum.reverse(),
-            reduce: text do
+        for match <- text |> escaped_matches(refang) |> Enum.reverse(), reduce: text do
           text ->
             raw = escaped(match)
             stop = match.start + match.length

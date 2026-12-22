@@ -148,16 +148,17 @@ defmodule Defang do
   defp resolve_ambiguous([], _url), do: []
 
   defp select(matches, true), do: matches
-  defp select(matches, false), do: longest(matches)
+  defp select(matches, false), do: longest(matches, & &1.length)
 
-  # The longest first, the earlier of two as long, then each next longest that overlaps
-  # none of those kept. Most overlaps are a match inside another, but "fe80::1@evil.com"
-  # has an IPv6 address and an email address that share a character. The kept matches
-  # are a tree by position, so a match is checked against its two neighbours.
-  defp longest(matches) do
+  # The longest by `size` first, the earlier of two as long, then each next longest that
+  # overlaps none of those kept. Most overlaps are a match inside another, but
+  # "fe80::1@evil.com" has an IPv6 address and an email address that share a character.
+  # The kept matches are a tree by position, so a match is checked against its two
+  # neighbours.
+  defp longest(matches, size) do
     matches
     |> Enum.with_index()
-    |> Enum.sort_by(fn {match, index} -> {-match.length, index} end)
+    |> Enum.sort_by(fn {match, index} -> {-size.(match), index} end)
     |> Enum.reduce(:gb_trees.empty(), fn {match, _index}, kept ->
       if free?(kept, match), do: :gb_trees.insert(match.start, match, kept), else: kept
     end)
@@ -224,17 +225,12 @@ defmodule Defang do
     end
   end
 
-  # Each pass reads the text refanged, as another call would, then as it is: escaping
-  # can show what was hidden. Without a zero-width space after it, a domain can be glued
-  # to the next word, "::ffff:102:304-setup.sh" is a domain once the address before it is
-  # escaped, and the path of "hxxp://[::1]/::ffff:102:304" is no longer part of a URL.
-  # Refanged, "1a::ffff:1[.]2[.]3[.]4@setup.sh" has an email address. A pass gives each
-  # indicator the form of `defang/2`, and the next pass keeps it, so this ends once
-  # escaping shows nothing new.
+  # Escaping can show what was hidden: without a zero-width space after it, a domain can
+  # be glued to the next word, "::ffff:102:304-setup.sh" is a domain once the address
+  # before it is escaped, and the path of "hxxp://[::1]/::ffff:102:304" is no longer
+  # part of a URL. A pass only escapes, so this ends.
   defp settle(text) do
-    escaped = pass(text, Refang.refang(text))
-
-    case pass(escaped, Refang.identity(escaped)) do
+    case pass(text, Refang.identity(text)) do
       ^text -> text
       escaped -> settle(escaped)
     end
@@ -290,7 +286,10 @@ defmodule Defang do
     {parts, position} =
       text
       |> find(source, @network)
-      |> longest()
+      # By their refanged size, which escaping does not change, so that a second call
+      # chooses the same: escaped, the email address in "1a::ffff:1.2.3.4@setup.sh" is
+      # longer than the IPv6 address, which is as long refanged and comes first.
+      |> longest(&byte_size(refang(&1.raw)))
       |> Enum.map_reduce(0, fn match, position ->
         between = binary_part(text, position, match.start - position)
         live = refang(match.raw)
