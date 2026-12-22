@@ -247,7 +247,8 @@ defmodule Defang do
   `defang/1` of the value, which defangs the domains and addresses inside them. Hashes,
   CVEs, ATT&CK identifiers, autonomous systems, MAC addresses and cryptocurrency
   addresses come back as they are. A value that was already defanged gets the same
-  form, and `refang/1` restores the value.
+  form, and `refang/1` restores the value, except a backslash before a dot in a path,
+  which it reads as a defanged dot: `C:\\Users\\.ssh` gives `C:\\Users.ssh`.
   """
   @spec defang(Match.type(), binary()) :: binary()
   def defang(type, value) when type in [:ipv6, :ipv6_cidr] and is_binary(value),
