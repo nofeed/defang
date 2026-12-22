@@ -70,9 +70,12 @@ defmodule Defang do
   def extract(text, opts \\ []) when is_binary(text) do
     opts = validate!(opts)
     source = if opts[:refang], do: Refang.refang(text), else: Refang.identity(text)
+    # The host of a URL is a domain that is not ambiguous, so domains need URLs.
+    needed = if :domain in opts[:types], do: [:url | opts[:types]], else: opts[:types]
+    modules = Enum.filter(@modules, fn module -> Enum.any?(module.types(), &(&1 in needed)) end)
 
     text
-    |> find(source, @modules)
+    |> find(source, modules)
     |> Enum.filter(&(&1.type in opts[:types]))
     |> select(opts[:nested])
   end

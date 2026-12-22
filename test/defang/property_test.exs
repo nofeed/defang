@@ -48,17 +48,19 @@ defmodule Defang.PropertyTest do
     end
   end
 
-  property "accepts any binary, and positions always hold" do
-    pieces =
-      member_of(
-        ~w<[ ] ( ) { } . : / // @ , ; ' % - _ \\ [.] [dot] (at) [:] :// hxxp http fxp> ++
-          ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
-          [" ", "\n", "\u200B", "\\n", "\\/", "\\u003c", <<0xFF>>, <<0xE3, 0x80>>] ++
-          ~w(T1059.001 0015.5d01.ca05 00:15:5d:01:ca:05 CVE-2014-0160 AS1) ++
-          ~w<C: \\ %APPDATA% HKLM HKLM: ~/ /etc /tmp a.exe .exe Mozilla/5.0 curl/7 (KHTML>
-      )
+  # Pieces of every type and of their defanged forms, which make texts.
+  defp pieces do
+    member_of(
+      ~w<[ ] ( ) { } . : / // @ , ; ' % - _ \\ [.] [dot] (at) [:] :// hxxp http fxp> ++
+        ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
+        [" ", "\n", "\u200B", "\\n", "\\/", "\\u003c", <<0xFF>>, <<0xE3, 0x80>>] ++
+        ~w(T1059.001 0015.5d01.ca05 00:15:5d:01:ca:05 CVE-2014-0160 AS1 setup.sh) ++
+        ~w<C: \\ %APPDATA% HKLM HKLM: ~/ /etc /tmp a.exe .exe Mozilla/5.0 curl/7 (KHTML>
+    )
+  end
 
-    check all pieces <- list_of(pieces, max_length: 30),
+  property "accepts any binary, and positions always hold" do
+    check all pieces <- list_of(pieces(), max_length: 30),
               max_runs: runs(5000) do
       text = IO.iodata_to_binary(pieces)
       defanged = Defang.defang(text)
@@ -131,6 +133,24 @@ defmodule Defang.PropertyTest do
 
       text = Enum.map_join(others, " ", &elem(&1, 1))
       assert Defang.defang(text) == text
+    end
+  end
+
+  property ":types gives the matches of those types that all types give" do
+    types =
+      ~w(url email domain ipv4 ipv4_cidr ipv6 ipv6_cidr md5 sha1 sha256 sha512 cve mitre_attack
+         asn mac bitcoin monero file_name windows_path unix_path registry_key user_agent)a
+
+    check all pieces <- list_of(pieces(), max_length: 30),
+              subset <- map(list_of(member_of(types), min_length: 1), &Enum.uniq/1),
+              refang <- boolean(),
+              max_runs: runs(1000) do
+      text = IO.iodata_to_binary(pieces)
+      all = Defang.extract(text, nested: true, refang: refang)
+
+      # The longest matches are chosen from these, so they are the same too.
+      assert Defang.extract(text, types: subset, nested: true, refang: refang) ==
+               Enum.filter(all, &(&1.type in subset))
     end
   end
 
