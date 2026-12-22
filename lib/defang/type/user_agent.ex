@@ -4,8 +4,8 @@ defmodule Defang.Type.UserAgent do
 
   alias Defang.Type
 
-  # Protocols written like products: HTTP/1.1.
-  @protocols ~w(http https rtsp sip spdy ssl tls)
+  # Protocols written like products: HTTP/1.1, and ports: TCP/443.
+  @protocols ~w(http https rtsp sip spdy ssl tls tcp udp icmp)
 
   @impl true
   def types, do: [:user_agent]
@@ -24,11 +24,12 @@ defmodule Defang.Type.UserAgent do
     |> Type.parse_all(text, &parse/2)
   end
 
-  # A single product, such as curl/7.68.0, is also how versions are written.
+  # Without a comment, as in curl/7.68.0, it is also how versions and dates are written:
+  # Jan/2024.
   defp parse(candidate, _before) do
     [name | _] = :binary.split(candidate, "/")
     agent = String.trim_trailing(candidate, ".")
-    confidence = if String.contains?(agent, " "), do: :high, else: :low
+    confidence = if String.contains?(agent, "("), do: :high, else: :low
 
     if String.downcase(name, :ascii) in @protocols,
       do: :error,
