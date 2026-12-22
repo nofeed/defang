@@ -19,7 +19,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.4.0"}
+    {:defang, "~> 0.4.1"}
   ]
 end
 ```
@@ -104,7 +104,8 @@ types, and for CVEs and ATT&CK identifiers, which are not observables,
 `external_reference/1` return the same error for any type they don't build.
 
 - Objects are built from the refanged `value`, so a defanged indicator gets the same identifier as
-  the live one. Identifiers are computed from the value, as STIX section 2.9 says.
+  the live one. A URL is percent-encoded first where RFC 3986 asks: `http://evil.com/xé` gives
+  `http://evil.com/x%C3%A9`, and `%TEMP%` gives `%25TEMP%25`. Identifiers are computed from the value, as STIX section 2.9 says.
 - Each hash is a file of its own: a text rarely shows that two hashes are of the same file. Tags,
   confidence and relationships between objects are not mapped.
 - stix refuses some values that defang finds, such as URLs with `[` or a `%` that does not start an
@@ -229,11 +230,12 @@ caller decides.
   (`HKLM:\`), then at least one key, with the rule for spaces of Windows paths. `value` has the full
   name of the hive in upper case. Their confidence is `:high`: hive names do not occur in prose.
 - **User agents** are products with versions, such as `Chrome/120.0.0.0`, and comments in brackets,
-  one space apart. A word can come before a product, as in `Mobile Safari/604.1`. A comment closes,
-  or the user agent ends before it. Protocols written the same way, such as `HTTP/1.1`, are not
-  user agents, and neither are ports, such as `TCP/443`. Without a comment, as in `curl/7.68.0`,
-  the confidence is `:low`, because versions of software and dates, such as `Jan/2024`, are written
-  that way too.
+  one space apart. A name, a capital and small letters, can come before a product, as in
+  `Mobile Safari/604.1`, but no other word, so `Jan/2024 and Q3/2023` are two. A product named `Mozilla`
+  starts another user agent. A comment closes, or the user agent ends before it. Protocols written
+  the same way, such as `HTTP/1.1`, are not user agents, and neither are ports, such as `TCP/443`.
+  Without a comment, as in `curl/7.68.0`, the confidence is `:low`, because versions of software and
+  dates, such as `Jan/2024`, are written that way too.
 - **Four numbers after a product and a slash** are a version, as in `Chrome/120.0.0.0`, not an
   IPv4 address.
 
@@ -277,7 +279,8 @@ for text made to be slow. `defang/1` reads the text twice if it has anything def
 Densely packed URLs are the worst case. They take about 2.5 times as long as mixed text in
 `extract/1`, which allocates 520 MB for 1 MB of them in all, and 170 MB for mixed text. Strings
 made to look like Monero addresses, which each need a Keccak-256 hash, take less time than mixed
-text. For untrusted input, limit the size and run the extraction with a timeout.
+text. For untrusted input, limit the size and run the extraction with a timeout. `:types` runs only
+what the types need: with the types of 0.3, prose takes 0.20 s.
 
 ## Roadmap
 
