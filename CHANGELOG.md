@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
+### Behaviour changes
+
+- A user agent ends before a product named `Mozilla`, which starts another one, and only a name,
+  a capital and small letters, can come before a product, as in `Mobile Safari/604.1`. Two user
+  agents one after the other were one match, and so were `Jan/2024 and Q3/2023`, which are now
+  two matches of low confidence.
+- `defang/2` gives file names, paths, registry keys and user agents `defang/1` of the value, so
+  the domains and addresses inside them are defanged, as the README said:
+  `C:\Temp\evil.com\x.exe` gives `C:\Temp\evil[.]com\x.exe`.
+- `Defang.Stix` percent-encodes URLs where RFC 3986 asks before building their objects and
+  patterns: bytes that are not ASCII, and a `%` without two hexadecimal digits after it.
+  `http://evil.com/xé` and `http://evil.com/a%zz`, which stix refused, give objects now, with
+  identifiers from the encoded value. `match.value` stays as found.
+
+### Fixed
+
+- Without `nested: true`, a match could be left out because a longer one overlapped it, which a
+  third, longer still, then replaced, although the third did not overlap it. The longest matches
+  are now taken first, then each next one that overlaps none of them. This was in 0.4.0 too.
+
+### Performance
+
+- `:types` runs only the modules of the types it asks for. With the types of 0.3, 1 MB of prose
+  takes 0.20 s, as in 0.3.1, and 1 MB of mixed text 0.40 s, against 0.35 s in 0.3.1.
+- 0.4.0 said `extract/1` takes about 1.5 times as long as 0.3.1. On prose it took 1.8 times as
+  long, 0.36 s against 0.20 s, and on mixed text 1.7 times, 0.59 s against 0.35 s.
+
 ## [0.4.0] - 2026-12-22
 
 ### Changed
@@ -146,7 +175,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/nofeed/defang/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nofeed/defang/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/nofeed/defang/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nofeed/defang/compare/v0.2.1...v0.3.0

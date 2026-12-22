@@ -91,6 +91,21 @@ defmodule Defang.Type.ArtifactTest do
     assert confidence("since Jan/2024") == [{"Jan/2024", :low}]
   end
 
+  test "a user agent ends before Mozilla and before a word that is not a name" do
+    first = "Mozilla/5.0 (Windows NT 10.0) Chrome/120.0.0.0 Safari/537.36"
+    second = "Mozilla/5.0 (X11; Linux) Firefox/121.0"
+    assert confidence("#{first} #{second}") == [{first, :high}, {second, :high}]
+
+    assert confidence("seen in Jan/2024 and Q3/2023 reports") == [
+             {"Jan/2024", :low},
+             {"Q3/2023", :low}
+           ]
+
+    agent = "Mozilla/5.0 (iPhone) Version/17.0 Mobile/15E148 Mobile Safari/604.1"
+    assert confidence(agent) == [{agent, :high}]
+    assert length(found(String.duplicate("#{second} ", 1000))) == 1000
+  end
+
   test "protocols and ports are not user agents" do
     for text <- ["GET / HTTP/1.1", "open TCP/443 and UDP/53", "ICMP/8", "TLS/1.3"],
         do: assert(found(text) == [], text)

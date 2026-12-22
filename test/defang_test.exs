@@ -243,6 +243,16 @@ defmodule DefangTest do
     assert found("http://evil.com:8080. Then") == [url: "http://evil.com:8080"]
   end
 
+  test "a match is returned unless a longer one that is returned overlaps it" do
+    # A Unix path, inside a Windows path that a longer user agent overlaps.
+    text = ~S"~/%APPDATA%\u003cMozilla/5.0evil.comhttp"
+
+    assert Enum.map(Defang.extract(text), &{&1.type, &1.start}) == [
+             unix_path: 0,
+             user_agent: 17
+           ]
+  end
+
   test "unique/1 tells types apart" do
     matches = Defang.extract("evil.com http://evil.com evil[.]com HTTP://EVIL.COM", nested: true)
     assert [%{type: :domain, start: 0}, %{type: :url, start: 9}] = Defang.unique(matches)
@@ -265,6 +275,21 @@ defmodule DefangTest do
           ] do
         assert Defang.defang(type, value) == defanged
         assert Defang.defang(type, defanged) == defanged
+        assert Defang.refang(defanged) == value
+      end
+    end
+
+    test "defangs what is inside file names, paths, registry keys and user agents" do
+      for {type, value, defanged} <- [
+            {:windows_path, ~S|C:\Temp\evil.com\x.exe|, ~S|C:\Temp\evil[.]com\x.exe|},
+            {:unix_path, "/tmp/evil.com/x", "/tmp/evil[.]com/x"},
+            {:registry_key, ~S|HKEY_CURRENT_USER\Software\evil.com|,
+             ~S|HKEY_CURRENT_USER\Software\evil[.]com|},
+            {:user_agent, "Mozilla/5.0 (evil.com)", "Mozilla/5.0 (evil[.]com)"},
+            {:file_name, "invoice.pdf.exe", "invoice.pdf.exe"}
+          ] do
+        assert Defang.defang(type, value) == defanged
+        assert Defang.defang(type, value) == Defang.defang(value)
         assert Defang.refang(defanged) == value
       end
     end

@@ -93,7 +93,7 @@ if Code.ensure_loaded?(Defang.Stix) do
 
       test "returns what stix refuses, without changing the value" do
         assert {:error, %Stix.Error{path: ["value"]}} =
-                 "https://evil.com/é" |> one() |> Defang.Stix.observable()
+                 "https://evil.com/a[b]" |> one() |> Defang.Stix.observable()
       end
 
       property "objects survive encoding, or stix says why it refuses them" do
@@ -111,7 +111,7 @@ if Code.ensure_loaded?(Defang.Stix) do
 
     describe "observables/1" do
       test "keeps the first of each object, and lists what stix refuses" do
-        text = "evil[.]com https://evil.com/é 198.51.100.3 evil.com"
+        text = "evil[.]com https://evil.com/a[b] 198.51.100.3 evil.com"
         [domain, url, address, _domain] = matches = Defang.extract(text)
 
         assert {[%DomainName{value: "evil.com"}, %IPv4Addr{value: "198.51.100.3"}],
@@ -123,7 +123,7 @@ if Code.ensure_loaded?(Defang.Stix) do
 
       test "the same as building each match on its own" do
         texts = [
-          "evil.com https://evil.com/é 198.51.100.3 evil[.]com https://evil.com/é 198.51.100.3",
+          "evil.com https://evil.com/a[b] 198.51.100.3 evil[.]com https://evil.com/a[b] 198.51.100.3",
           Enum.map_join(~w(chat.txt edr_alert.json phishing.eml vendor_report.txt), &fixture/1)
         ]
 
@@ -270,11 +270,28 @@ if Code.ensure_loaded?(Defang.Stix) do
       end
 
       test "a value stix refuses as an object is refused, the first error deciding" do
-        assert {:error, %Stix.Error{reason: {:expected, :url}}} =
-                 Defang.Stix.pattern(Defang.extract("evil.com https://evil.com/é 10.0.0.0/8"))
-
         # Backslashes are not found in URLs, and stix refuses them.
+        [domain, cidr] = Defang.extract("evil.com 10.0.0.0/8")
+
+        assert {:error, %Stix.Error{reason: {:expected, :url}}} =
+                 Defang.Stix.pattern([domain, match(:url, "http://evil.com/a\\b"), cidr])
+
         assert {:error, %Stix.Error{}} = Defang.Stix.pattern(match(:url, "http://evil.com/a\\b"))
+      end
+
+      test "URLs are percent-encoded where RFC 3986 asks, and keep their value in the match" do
+        for {url, encoded} <- [
+              {"http://evil.com/a%zz", "http://evil.com/a%25zz"},
+              {"http://evil.com/x%TEMP%/a", "http://evil.com/x%25TEMP%25/a"},
+              {"http://evil.com/xé", "http://evil.com/x%C3%A9"},
+              {"http://evil.com/a%2Fb", "http://evil.com/a%2Fb"}
+            ] do
+          assert [%{value: ^url} = found] = Defang.extract(url)
+          assert {:ok, %URL{value: ^encoded} = object} = Defang.Stix.observable(found)
+          assert URL.new(value: encoded) == {:ok, object}
+          assert {:ok, pattern} = Defang.Stix.pattern(found)
+          assert {:ok, ^pattern} = Defang.Stix.pattern(match(:url, encoded))
+        end
       end
 
       test "an indicator takes the text, which stix 0.4 and later parse" do

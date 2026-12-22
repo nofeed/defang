@@ -16,15 +16,18 @@ defmodule Defang do
 
   # The types that `defang/1` changes.
   @network [Type.URL, Type.Email, Type.Domain, Type.IPv4, Type.IPv6]
+  # The types that can hold network addresses, which `defang/2` defangs inside them.
+  @artifacts [Type.FileName, Type.FilePath, Type.RegistryKey, Type.UserAgent]
   @modules @network ++
              [Type.Hash, Type.CVE, Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero] ++
-             [Type.FileName, Type.FilePath, Type.RegistryKey, Type.UserAgent]
+             @artifacts
 
   # Paths and registry keys are read before escape sequences are blanked: in C:\temp,
   # \t is a separator and a letter.
   @raw [Type.FilePath, Type.RegistryKey]
   @types Enum.flat_map(@modules, & &1.types())
   @network_types Enum.flat_map(@network, & &1.types())
+  @artifact_types Enum.flat_map(@artifacts, & &1.types())
 
   @type option ::
           {:types, [Match.type()]}
@@ -67,9 +70,12 @@ defmodule Defang do
   def extract(text, opts \\ []) when is_binary(text) do
     opts = validate!(opts)
     source = if opts[:refang], do: Refang.refang(text), else: Refang.identity(text)
+    # The host of a URL is a domain that is not ambiguous, so domains need URLs.
+    needed = if :domain in opts[:types], do: [:url | opts[:types]], else: opts[:types]
+    modules = Enum.filter(@modules, fn module -> Enum.any?(module.types(), &(&1 in needed)) end)
 
     text
-    |> find(source, @modules)
+    |> find(source, modules)
     |> Enum.filter(&(&1.type in opts[:types]))
     |> select(opts[:nested])
   end
@@ -144,24 +150,27 @@ defmodule Defang do
   defp select(matches, true), do: matches
   defp select(matches, false), do: longest(matches)
 
-  # Most overlaps are a match inside another, but "fe80::1@evil.com" has an IPv6
-  # address and an email address that share a character.
-  defp longest([match | matches]) do
-    {overlapping, others} = Enum.split_while(matches, &overlap?(&1, match))
-
-    case Enum.max_by([match | overlapping], & &1.length) do
-      ^match ->
-        [match | longest(others)]
-
-      longer ->
-        kept = Enum.filter([match | overlapping], &(&1 == longer or not overlap?(&1, longer)))
-        longest(kept ++ others)
-    end
+  # The longest first, the earlier of two as long, then each next longest that overlaps
+  # none of those kept. Most overlaps are a match inside another, but "fe80::1@evil.com"
+  # has an IPv6 address and an email address that share a character. The kept matches
+  # are a tree by position, so a match is checked against its two neighbours.
+  defp longest(matches) do
+    matches
+    |> Enum.with_index()
+    |> Enum.sort_by(fn {match, index} -> {-match.length, index} end)
+    |> Enum.reduce(:gb_trees.empty(), fn {match, _index}, kept ->
+      if free?(kept, match), do: :gb_trees.insert(match.start, match, kept), else: kept
+    end)
+    |> :gb_trees.values()
   end
 
-  defp longest([]), do: []
-
-  defp overlap?(a, b), do: a.start < b.start + b.length and b.start < a.start + a.length
+  defp free?(kept, %Match{start: start, length: length}) do
+    case {:gb_trees.smaller(start + 1, kept), :gb_trees.larger(start, kept)} do
+      {{_start, before}, _next} when before.start + before.length > start -> false
+      {_before, {next, _match}} when next < start + length -> false
+      _neighbours -> true
+    end
+  end
 
   @doc """
   Keeps the first match of each type and value.
@@ -227,13 +236,19 @@ defmodule Defang do
       "hxxps://evil[.]local/a[.]php"
       iex> Defang.defang(:ipv6_cidr, "2001:db8::/32")
       "2001[:]db8[:][:]/32"
+      iex> Defang.defang(:windows_path, ~S"C:\\Temp\\evil.com\\x.exe")
+      ~S"C:\\Temp\\evil[.]com\\x.exe"
       iex> Defang.defang(:sha1, "da39a3ee5e6b4b0d3255bfef95601890afd80709")
       "da39a3ee5e6b4b0d3255bfef95601890afd80709"
 
   URLs, domains, email addresses and IPv4 addresses and networks get the form of
   `defang/1`. IPv6 addresses and networks have every colon in brackets, and every dot
-  of an IPv4 address at their end. Other types come back as they are. A value that was
-  already defanged gets the same form, and `refang/1` restores the value.
+  of an IPv4 address at their end. File names, paths, registry keys and user agents get
+  `defang/1` of the value, which defangs the domains and addresses inside them. Hashes,
+  CVEs, ATT&CK identifiers, autonomous systems, MAC addresses and cryptocurrency
+  addresses come back as they are. A value that was already defanged gets the same
+  form, and `refang/1` restores the value, except a backslash before a dot in a path,
+  which it reads as a defanged dot: `C:\\Users\\.ssh` gives `C:\\Users.ssh`.
   """
   @spec defang(Match.type(), binary()) :: binary()
   def defang(type, value) when type in [:ipv6, :ipv6_cidr] and is_binary(value),
@@ -242,6 +257,7 @@ defmodule Defang do
   def defang(type, value) when type in @network_types and is_binary(value),
     do: value |> refang() |> String.replace([".", "@"], &"[#{&1}]") |> hxxp()
 
+  def defang(type, value) when type in @artifact_types and is_binary(value), do: defang(value)
   def defang(type, value) when type in @types and is_binary(value), do: value
 
   # Every `http`, `https` and `ftp` scheme.

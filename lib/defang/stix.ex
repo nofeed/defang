@@ -33,7 +33,11 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     Objects are built from the refanged `value`, never `raw`, so a defanged
     indicator gets the same identifier as the live one. Their identifiers are
     computed from that value (STIX section 2.9), and `defanged` is not set,
-    since the value is live. Each hash is a file of its own: a text rarely shows
+    since the value is live. A URL is percent-encoded first where RFC 3986 asks,
+    which stix checks: each byte that is not ASCII, as in `http://evil.com/%C3%A9`,
+    and each `%` that two hexadecimal digits do not follow, as in `%25TEMP%25`. Its
+    identifier comes from the encoded value, and `match.value` stays as it was found.
+    Each hash is a file of its own: a text rarely shows
     that two hashes are of the same file. Tags, confidence and relationships
     between objects are not mapped.
     """
@@ -89,10 +93,15 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
 
     def observable(%Match{type: :file_name, value: value}), do: File.new(name: value)
 
+    def observable(%Match{type: :url, value: value}),
+      do: URL.new(value: Regex.replace(~r/[^\x00-\x7F]|%(?![0-9A-Fa-f]{2})/, value, &escape/1))
+
     def observable(%Match{type: type, value: value}) when is_map_key(@modules, type),
       do: @modules[type].new(value: value)
 
     def observable(%Match{type: type}), do: {:error, {:unsupported, type}}
+
+    defp escape(byte), do: "%" <> Base.encode16(byte)
 
     @doc """
     Builds the STIX objects of several matches, and lists those stix refuses.
