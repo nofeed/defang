@@ -24,7 +24,7 @@ defmodule Defang.Type.FileName do
   # console.log(, have low confidence.
   @impl true
   def matches(text) do
-    ~r/(?<![A-Za-z0-9_.%-])[A-Za-z0-9_][A-Za-z0-9_.-]{0,250}\.(?i:#{Enum.join(@extensions, "|")})(?![A-Za-z0-9_])/
+    ~r/(?<![A-Za-z0-9_.%-])[A-Za-z0-9_][A-Za-z0-9_.-]{0,250}\.(?i:#{trie(@extensions)})(?![A-Za-z0-9_])/
     |> Regex.scan(text, return: :index)
     |> List.flatten()
     |> Type.parse_all(text, &parse/2)
@@ -32,6 +32,19 @@ defmodule Defang.Type.FileName do
       if binary_part(text, start + size, min(1, byte_size(text) - start - size)) == "(",
         do: {start, {type, value, size, confidence: :low}},
         else: found
+    end)
+  end
+
+  # The words as a regular expression that reads each letter once, d(?:ll|oc[xm]?) and so
+  # on, which is faster than trying every word in turn.
+  defp trie(words) do
+    words
+    |> Enum.group_by(&binary_part(&1, 0, 1), &binary_part(&1, 1, byte_size(&1) - 1))
+    |> Enum.map_join("|", fn {first, rests} ->
+      case Enum.reject(rests, &(&1 == "")) do
+        [] -> first
+        more -> "#{first}(?:#{trie(more)})#{if "" in rests, do: "?"}"
+      end
     end)
   end
 
