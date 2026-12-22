@@ -269,6 +269,21 @@ defmodule DefangTest do
       end
     end
 
+    test "defangs what is inside file names, paths, registry keys and user agents" do
+      for {type, value, defanged} <- [
+            {:windows_path, ~S|C:\Temp\evil.com\x.exe|, ~S|C:\Temp\evil[.]com\x.exe|},
+            {:unix_path, "/tmp/evil.com/x", "/tmp/evil[.]com/x"},
+            {:registry_key, ~S|HKEY_CURRENT_USER\Software\evil.com|,
+             ~S|HKEY_CURRENT_USER\Software\evil[.]com|},
+            {:user_agent, "Mozilla/5.0 (evil.com)", "Mozilla/5.0 (evil[.]com)"},
+            {:file_name, "invoice.pdf.exe", "invoice.pdf.exe"}
+          ] do
+        assert Defang.defang(type, value) == defanged
+        assert Defang.defang(type, value) == Defang.defang(value)
+        assert Defang.refang(defanged) == value
+      end
+    end
+
     test "leaves the other types as they are" do
       for {type, value} <- [
             md5: "d41d8cd98f00b204e9800998ecf8427e",

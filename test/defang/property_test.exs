@@ -13,8 +13,7 @@ defmodule Defang.PropertyTest do
       assert Defang.refang(defanged) == value
       assert Defang.defang(type, defanged) == defanged
 
-      if type in @network,
-        do: assert(Defang.extract(defanged, refang: false, nested: true, types: @network) == [])
+      assert Defang.extract(defanged, refang: false, nested: true, types: @network) == []
     end
   end
 
