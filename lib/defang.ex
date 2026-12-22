@@ -150,24 +150,27 @@ defmodule Defang do
   defp select(matches, true), do: matches
   defp select(matches, false), do: longest(matches)
 
-  # Most overlaps are a match inside another, but "fe80::1@evil.com" has an IPv6
-  # address and an email address that share a character.
-  defp longest([match | matches]) do
-    {overlapping, others} = Enum.split_while(matches, &overlap?(&1, match))
-
-    case Enum.max_by([match | overlapping], & &1.length) do
-      ^match ->
-        [match | longest(others)]
-
-      longer ->
-        kept = Enum.filter([match | overlapping], &(&1 == longer or not overlap?(&1, longer)))
-        longest(kept ++ others)
-    end
+  # The longest first, the earlier of two as long, then each next longest that overlaps
+  # none of those kept. Most overlaps are a match inside another, but "fe80::1@evil.com"
+  # has an IPv6 address and an email address that share a character. The kept matches
+  # are a tree by position, so a match is checked against its two neighbours.
+  defp longest(matches) do
+    matches
+    |> Enum.with_index()
+    |> Enum.sort_by(fn {match, index} -> {-match.length, index} end)
+    |> Enum.reduce(:gb_trees.empty(), fn {match, _index}, kept ->
+      if free?(kept, match), do: :gb_trees.insert(match.start, match, kept), else: kept
+    end)
+    |> :gb_trees.values()
   end
 
-  defp longest([]), do: []
-
-  defp overlap?(a, b), do: a.start < b.start + b.length and b.start < a.start + a.length
+  defp free?(kept, %Match{start: start, length: length}) do
+    case {:gb_trees.smaller(start + 1, kept), :gb_trees.larger(start, kept)} do
+      {{_start, before}, _next} when before.start + before.length > start -> false
+      {_before, {next, _match}} when next < start + length -> false
+      _neighbours -> true
+    end
+  end
 
   @doc """
   Keeps the first match of each type and value.

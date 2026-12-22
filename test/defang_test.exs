@@ -243,6 +243,16 @@ defmodule DefangTest do
     assert found("http://evil.com:8080. Then") == [url: "http://evil.com:8080"]
   end
 
+  test "a match is returned unless a longer one that is returned overlaps it" do
+    # A Unix path, inside a Windows path that a longer user agent overlaps.
+    text = ~S"~/%APPDATA%\u003cMozilla/5.0evil.comhttp"
+
+    assert Enum.map(Defang.extract(text), &{&1.type, &1.start}) == [
+             unix_path: 0,
+             user_agent: 17
+           ]
+  end
+
   test "unique/1 tells types apart" do
     matches = Defang.extract("evil.com http://evil.com evil[.]com HTTP://EVIL.COM", nested: true)
     assert [%{type: :domain, start: 0}, %{type: :url, start: 9}] = Defang.unique(matches)
