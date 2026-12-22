@@ -6,18 +6,32 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-21
-
-### Added
-
-- `Defang.defang/2` defangs one value of a known type, without checking it: `evil.zz` gives
-  `evil[.]zz`, although `defang/1` leaves it live. IPv6 addresses get every colon in brackets,
-  `2001[:]db8[:][:]1`, which `refang/1` already restores. Other types come back as they are.
+## [0.4.0] - 2026-12-22
 
 ### Changed
 
-- The roadmap ends at 1.0 with a frozen API. The features once planned for 0.4 to 0.6 wait until
-  a user needs them.
+- `extract/2` finds file names, paths, registry keys and user agents by default, so it returns more
+  matches, and a path or a user agent can now be the longest match where a domain or an address
+  inside it was: `C:\\Temp\\setup.zip` in JSON is a Windows path, and `setup.zip` is only returned
+  with `nested: true`. Pass `:types` to keep the earlier ones only.
+- `extract/1` takes about 1.5 times as long, as each new type reads the text: 0.51 s for 1 MB of
+  mixed text, and 1.27 s for the worst case, dense URLs.
+- `refang/1`, and the refanging of `extract/2`, repeat until nothing changes, four times at most:
+  `evil[[.]]com` gives `evil.com`, and refanging twice gives what refanging once does, for forms
+  nested less than five deep.
+- Four numbers after a product and a slash are a version, not an IPv4 address: `Chrome/120.0.0.0`,
+  in every Chrome user agent, gave the address `120.0.0.0`, and `defang/1` changed it.
+
+### Added
+
+- The types `:file_name`, `:windows_path`, `:unix_path`, `:registry_key` and `:user_agent`, with
+  the confidence rules in the README. A name that is both a file name and a domain, such as
+  `setup.sh`, stays one match, an ambiguous domain.
+- File names map to STIX `file` objects with a `name`, and to `file:name` patterns.
+- `Defang.defang/2` defangs one value of a known type, without checking it: `evil.zz` gives
+  `evil[.]zz`, although `defang/1` leaves it live. IPv6 addresses get every colon in brackets,
+  `2001[:]db8[:][:]1`, which `refang/1` already restores. Other types come back as they are.
+- `DEFANG_MAX_RUNS` raises the runs of the property tests, for CI or nightly runs.
 
 ## [0.3.1] - 2026-12-21
 
