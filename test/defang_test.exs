@@ -338,6 +338,25 @@ defmodule DefangTest do
       end
     end
 
+    test "an IPv4-mapped address in hexadecimal gets its colons escaped in an IPv6 network" do
+      text = "::ffff:102:304/24"
+      defanged = "[:][:]ffff[:]102[:]304/24"
+      assert Defang.defang(text) == defanged
+      assert Defang.refang(defanged) == text
+      assert Defang.extract(defanged, refang: false, nested: true) == []
+
+      # Other IPv6 networks keep their colons.
+      assert Defang.defang("::ffff:1.2.3.4/24") == "::ffff:1[.]2[.]3[.]4/24"
+      assert Defang.defang("2001:db8::/32") == "2001:db8::/32"
+    end
+
+    test "is the same when called again, also when refanging shows an indicator" do
+      text = "1a::ffff:1.2.3.4@setup.sh"
+      defanged = Defang.defang(text)
+      assert Defang.defang(defanged) == defanged
+      assert defanged == "1a::ffff:1[.]2[.]3[.]4[@]setup[.]sh"
+    end
+
     test "escapes what escaping shows, such as a domain glued to an address" do
       for {text, defanged} <- [
             {"::ffff:102:304-setup.sh", "[:][:]ffff[:]102[:]304-setup[.]sh"},

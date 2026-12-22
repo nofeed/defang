@@ -125,7 +125,7 @@ types, and for CVEs and ATT&CK identifiers, which are not observables,
 |---|---|
 | `.` | `[.]` `(.)` `{.}` `[dot]` `(dot)` `{dot}` `\.` `[.com` `.]com` |
 | `@` | `[@]` `(@)` `{@}` `[at]` `(at)` `{at}` |
-| `http`, `ftp` | `hxxp` `hxtp` `htxp` `fxp` |
+| `http`, `ftp`, before `://` | `hxxp` `hxtp` `htxp` `fxp` |
 | `://` | `[:]` `[/]` `[//]` `[://]` |
 
 They can be in upper case. The forms in closed brackets for `.` and `@` can have spaces inside
@@ -269,11 +269,11 @@ caller decides.
 | 1 MB of | `extract/1` | `defang/1` |
 |---|---|---|
 | prose, without indicators | 0.31 s | 0.14 s |
-| mixed text, with 17,928 indicators | 0.51 s | 0.51 s |
-| `a.b `, repeated: 250,000 invalid domains | 0.62 s | 0.40 s |
-| `hxxp://a.sh `, repeated: 83,333 URLs | 1.27 s | 1.46 s |
-| `/etc/a.sh `, repeated: Unix paths | 0.89 s | 0.52 s |
-| `C:\a\b.exe `, repeated: Windows paths | 0.76 s | 0.28 s |
+| mixed text, with 17,928 indicators | 0.51 s | 0.93 s |
+| `a.b `, repeated: 250,000 invalid domains | 0.62 s | 0.39 s |
+| `hxxp://a.sh `, repeated: 83,333 URLs | 1.27 s | 3.82 s |
+| `/etc/a.sh `, repeated: Unix paths | 0.89 s | 1.94 s |
+| `C:\a\b.exe `, repeated: Windows paths | 0.76 s | 0.27 s |
 | `Mozilla/5.0 (`, repeated: comments that never close | 0.52 s | 0.22 s |
 | `\`, repeated | 0.25 s | 0.11 s |
 
@@ -282,7 +282,9 @@ value is built once.
 
 These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by machine. Run
 `mix run bench/extract.exs` to measure them. Time grows in proportion to the size of the text, also
-for text made to be slow. `defang/1` reads the text twice if it has anything defanged.
+for text made to be slow. `defang/1` reads the text once if it has nothing to escape and
+nothing defanged. Otherwise it reads it again, refanged and as it is, until nothing changes, so
+that calling it again changes nothing.
 
 Densely packed URLs are the worst case. They take about 2.5 times as long as mixed text in
 `extract/1`, which allocates 520 MB for 1 MB of them in all, and 170 MB for mixed text. Strings

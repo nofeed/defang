@@ -53,7 +53,20 @@ defmodule Defang.PropertyTest do
     member_of(
       ~w<[ ] ( ) { } . : / // @ , ; ' % - _ \\ [.] [dot] (at) [:] :// hxxp http fxp> ++
         ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
-        ["::ffff:102:304", " ", "\n", "\u200B", "\\n", "\\/", "\\u003c", <<0xFF>>, <<0xE3, 0x80>>] ++
+        [
+          "::ffff:102:304",
+          "fxp:[:]",
+          "hxxp:[:]x",
+          "1a::ffff:1.2.3.4@setup.sh",
+          " ",
+          "\n",
+          "\u200B",
+          "\\n",
+          "\\/",
+          "\\u003c",
+          <<0xFF>>,
+          <<0xE3, 0x80>>
+        ] ++
         ~w(T1059.001 0015.5d01.ca05 00:15:5d:01:ca:05 CVE-2014-0160 AS1 setup.sh) ++
         ~w<C: \\ %APPDATA% HKLM HKLM: ~/ /etc /tmp a.exe .exe Mozilla/5.0 curl/7 (KHTML>
     )
@@ -72,7 +85,8 @@ defmodule Defang.PropertyTest do
       for match <- Defang.extract(defanged, refang: false),
           do: refute(match.type in [:domain, :email, :url, :ipv4])
 
-      assert defanged == defang_in_two_passes(text)
+      assert defanged == defang_by_passes(text)
+      assert Defang.defang(defanged) == defanged
 
       for match <- all do
         assert binary_part(text, match.start, match.length) == match.raw
@@ -211,9 +225,22 @@ defmodule Defang.PropertyTest do
   # `defang/1` leaves out the second pass when it is not needed.
   defp escaped(match) do
     live = Defang.refang(match.raw)
-    # An IPv4-mapped address in hexadecimal.
-    mapped = match.type in [:ipv4, :ipv4_cidr] and live =~ ~r/\A[0-9a-f:\/]+\z/i
+    # An IPv4-mapped address in hexadecimal, also in a network.
+    [address | _prefix] = String.split(live, "/")
+
+    mapped =
+      match.type in [:ipv4, :ipv4_cidr, :ipv6_cidr] and address =~ ~r/\A[0-9a-f:]+\z/i and
+        match?([%{type: :ipv4, raw: ^address}], Defang.extract(address))
+
     String.replace(live, if(mapped, do: [":"], else: [".", "@"]), &"[#{&1}]")
+  end
+
+  # Both passes, until they change nothing, as a second call changes nothing.
+  defp defang_by_passes(text) do
+    case defang_in_two_passes(text) do
+      ^text -> text
+      defanged -> defang_by_passes(defanged)
+    end
   end
 
   defp defang_in_two_passes(text) do

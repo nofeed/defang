@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-22
+
+### Behaviour changes
+
+- `defang/1` brackets every colon of an IPv4-mapped address written in hexadecimal also inside an
+  IPv6 network, whose prefix is below 96: `::ffff:102:304/24` gave itself, with the IPv4 address
+  `1.2.3.4` live in it, and gives `[:][:]ffff[:]102[:]304/24` now. Other IPv6 networks keep their
+  colons.
+- `refang/1` refangs `hxxp`, `fxp` and the other schemes only where what follows refangs to `://`:
+  `fxp:[:]` gave `ftp::` and gives `fxp::` now, and `hxxp:[:]x` gives `hxxp::x`. So
+  `refang(defang("fxp:::ffff:102:304"))` is the text again. Every form that gave `://` still works.
+- Calling `defang/1` again changes nothing, also when refanging shows an indicator:
+  `1a::ffff:1.2.3.4@setup.sh` gave `1a::ffff:1[.]2[.]3[.]4@setup[.]sh`, whose `@` a second call
+  escaped, and gives `1a::ffff:1[.]2[.]3[.]4[@]setup[.]sh` now. Each pass reads the text refanged,
+  as a new call does, so `defang/1` takes longer on text with indicators to escape: 1 MB of the
+  mixed text takes 0.93 s against 0.53 s in 0.5.0, and `hxxp://a.sh ` repeated 3.8 s against 1.8 s.
+
+### Performance
+
+- `defang/1` returns text with nothing to escape and nothing defanged after one pass: 1 MB of
+  prose takes 0.14 s against 0.26 s in 0.5.0.
+
 ## [0.5.0] - 2026-12-22
 
 ### Behaviour changes
@@ -197,7 +219,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/nofeed/defang/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/nofeed/defang/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/nofeed/defang/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nofeed/defang/compare/v0.3.1...v0.4.0
