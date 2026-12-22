@@ -139,6 +139,11 @@ defmodule Defang.Type.URLTest do
     assert [%{raw: "http://evil.com"}] = Defang.extract("http://evil.com:")
   end
 
+  test "an IPv4-mapped host stays IPv6, with the tags of the IPv4 address" do
+    assert [%{type: :url, value: "http://[::ffff:10.0.0.1]/", tags: [:private]}] =
+             Defang.extract("http://[::ffff:10.0.0.1]/")
+  end
+
   test "IPv6 hosts are written as IPv6 addresses are" do
     assert found("http://[::1:2]/") == [url: "http://[::1:2]/"]
     assert found("http://[0:0:0:0:0:FFFF:0102:0304]/") == [url: "http://[::ffff:1.2.3.4]/"]

@@ -25,8 +25,8 @@ defmodule Defang do
   # Paths and registry keys are read before escape sequences are blanked: in C:\temp,
   # \t is a separator and a letter.
   @raw [Type.FilePath, Type.RegistryKey]
-  @types Enum.flat_map(@modules, & &1.types())
-  @network_types Enum.flat_map(@network, & &1.types())
+  @types @modules |> Enum.flat_map(& &1.types()) |> Enum.uniq()
+  @network_types @network |> Enum.flat_map(& &1.types()) |> Enum.uniq()
   @artifact_types Enum.flat_map(@artifacts, & &1.types())
 
   @type option ::
@@ -209,20 +209,24 @@ defmodule Defang do
   Every dot and at sign of an indicator changes, also in the path of a URL, which can
   contain other domains. So does every `http`, `https` and `ftp` scheme, also in URLs
   that `extract/2` does not return. IPv6 addresses have no defanged form unless they
-  end in an IPv4 address. Indicators that were already defanged get this form too, and
-  `refang/1` restores the text.
+  end in an IPv4 address. IPv4-mapped addresses in hexadecimal, such as `::ffff:102:304`,
+  are IPv4 addresses, and get every colon in brackets. Indicators that were already
+  defanged get this form too, and `refang/1` restores the text.
   """
   @spec defang(binary()) :: binary()
   def defang(text) when is_binary(text) do
-    source = Refang.refang(text)
-    escaped = escape(text, source)
+    text |> escape(Refang.refang(text)) |> hxxp() |> settle()
+  end
 
-    # What refanging hides is escaped too: without a zero-width space after it, a domain
-    # can be glued to the next word.
-    defanged =
-      if source.edits == [], do: escaped, else: escape(escaped, Refang.identity(escaped))
-
-    hxxp(defanged)
+  # Escaping can show what was hidden: without a zero-width space after it, a domain can
+  # be glued to the next word, "::ffff:102:304-setup.sh" is a domain once the address
+  # before it is escaped, and the path of "hxxp://[::1]/::ffff:102:304" is no longer
+  # part of a URL. A pass only escapes, so this ends.
+  defp settle(text) do
+    case text |> escape(Refang.identity(text)) |> hxxp() do
+      ^text -> text
+      escaped -> settle(escaped)
+    end
   end
 
   @doc """
@@ -276,7 +280,16 @@ defmodule Defang do
       |> longest()
       |> Enum.map_reduce(0, fn match, position ->
         between = binary_part(text, position, match.start - position)
-        raw = match.raw |> refang() |> String.replace([".", "@"], &"[#{&1}]")
+        live = refang(match.raw)
+
+        # An IPv4-mapped address written in hexadecimal has no dots: its colons are
+        # escaped, as `defang/2` does for IPv6.
+        marks =
+          if match.type in [:ipv4, :ipv4_cidr] and not String.contains?(live, "."),
+            do: [":"],
+            else: [".", "@"]
+
+        raw = String.replace(live, marks, &"[#{&1}]")
         {[between, raw], match.start + match.length}
       end)
 

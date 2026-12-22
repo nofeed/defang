@@ -140,12 +140,13 @@ defmodule Defang.Generators do
     gen(all octets <- list_of(integer(0..255), length: 4), do: {:ipv4, Enum.join(octets, ".")})
   end
 
+  # Without host bits, which a value never has.
   def ipv4_cidr do
-    gen(
-      all {:ipv4, address} <- ipv4(),
-          prefix <- integer(0..32),
-          do: {:ipv4_cidr, "#{address}/#{prefix}"}
-    )
+    gen all octets <- list_of(integer(0..255), length: 4), prefix <- integer(0..32) do
+      <<network::bitstring-size(^prefix), _::bitstring>> = :binary.list_to_bin(octets)
+      <<a, b, c, d>> = <<network::bitstring, 0::size(32 - prefix)>>
+      {:ipv4_cidr, "#{a}.#{b}.#{c}.#{d}/#{prefix}"}
+    end
   end
 
   def ipv6 do

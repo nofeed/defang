@@ -5,12 +5,13 @@ defmodule Defang.Match do
     * `type` - what it is.
     * `value` - refanged and normalised: hosts, hashes, IPv6 addresses, MAC
       addresses and segwit Bitcoin addresses are in lower case, and IPv6 addresses
-      are compressed. CVEs are in upper case, autonomous systems are written
-      `AS13335`, and MAC addresses `00:15:5d:01:ca:05`. Registry keys have the full
-      name of their hive, `HKEY_LOCAL_MACHINE`, and the doubled backslashes of
-      escaped JSON in paths and registry keys are halved. URL paths, the local part
-      of email addresses, base 58 addresses, file names, paths and user agents keep
-      their case, which can matter.
+      are compressed. Networks have every bit after the prefix set to zero, and
+      IPv4-mapped IPv6 addresses, such as `::ffff:1.2.3.4`, are IPv4 addresses. CVEs
+      are in upper case, autonomous systems are written `AS13335`, and MAC addresses
+      `00:15:5d:01:ca:05`. Registry keys have the full name of their hive,
+      `HKEY_LOCAL_MACHINE`, and the doubled backslashes of escaped JSON in paths and
+      registry keys are halved. URL paths, the local part of email addresses, base 58
+      addresses, file names, paths and user agents keep their case, which can matter.
     * `raw` - the exact text it was found as.
     * `start`, `length` - the position of `raw`, in bytes:
       `binary_part(text, match.start, match.length) == match.raw`. See
@@ -55,10 +56,15 @@ defmodule Defang.Match do
 
   @typedoc """
   IP addresses and networks have at most one of `:private`, `:loopback`,
-  `:link_local`, `:documentation`, `:multicast` and `:reserved`. A network is
-  tagged by its address, and a URL by the IP address that is its host. IPv4-mapped
-  (`::ffff:0:0/96`) and NAT64 (`64:ff9b::/96`) addresses have the tags of the IPv4
-  address inside them.
+  `:link_local`, `:documentation`, `:multicast` and `:reserved`. A network has
+  one only if all of it is inside that block, so `10.1.0.0/16` is `:private`, but
+  `10.0.0.0/7` and `0.0.0.0/0` have none. A URL is tagged by the IP address that is
+  its host. NAT64 (`64:ff9b::/96`) addresses have the tags of the IPv4 address
+  inside them. IPv4-mapped addresses (`::ffff:0:0/96`) are IPv4.
+
+  `:host_bits` is for networks written with bits set after the prefix, as in
+  `10.1.2.3/8`, whose value is `10.0.0.0/8`. Such a text can also be an address with
+  its netmask.
 
   Autonomous systems have at most one of `:documentation`, `:private` and
   `:reserved`, by RFC 5398, RFC 6996 and RFC 7300.
@@ -76,6 +82,7 @@ defmodule Defang.Match do
           | :documentation
           | :multicast
           | :reserved
+          | :host_bits
           | :ambiguous
 
   @type confidence :: :high | :low

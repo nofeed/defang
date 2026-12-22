@@ -51,7 +51,7 @@ if Code.ensure_loaded?(Defang.Stix) do
               {"198.51.100.0/24", :ipv4_cidr, IPv4Addr, value: "198.51.100.0/24"},
               {"2001:DB8::1", :ipv6, IPv6Addr, value: "2001:db8::1"},
               {"2001:db8::/32", :ipv6_cidr, IPv6Addr, value: "2001:db8::/32"},
-              {"::ffff:1.2.3.4", :ipv6, IPv6Addr, value: "::ffff:1.2.3.4"},
+              {"::ffff:1.2.3.4", :ipv4, IPv4Addr, value: "1.2.3.4"},
               {"Evil.COM", :domain, DomainName, value: "evil.com"},
               {"https://evil.com/Gate", :url, URL, value: "https://evil.com/Gate"},
               {"Anna@evil.com", :email, EmailAddr, value: "Anna@evil.com"},
@@ -82,6 +82,16 @@ if Code.ensure_loaded?(Defang.Stix) do
             ] do
           assert {:ok, %{id: ^id}} = text |> one() |> Defang.Stix.observable()
         end
+      end
+
+      test "an IPv4-mapped address is an IPv4 address, and a network has no host bits" do
+        for {text, value} <- [{"::ffff:1.2.3.4", "1.2.3.4"}, {"10.1.2.3/8", "10.0.0.0/8"}] do
+          assert {:ok, object} = text |> one() |> Defang.Stix.observable()
+          assert IPv4Addr.new(value: value) == {:ok, object}
+        end
+
+        assert Defang.Stix.pattern_text(one("::ffff:102:304")) ==
+                 {:ok, "[ipv4-addr:value = '1.2.3.4']"}
       end
 
       test "a defanged indicator is the same object as the live one" do

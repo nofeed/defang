@@ -86,7 +86,6 @@ defmodule Defang.Type.IPTest do
           {"fe80::1%eth0", "fe80::1"},
           {"2001:db8::", "2001:db8::"},
           {"::1", "::1"},
-          {"::FFFF:1.2.3.4", "::ffff:1.2.3.4"},
           {"src:fe80::1", "fe80::1"},
           {"IP:2001:db8::1", "2001:db8::1"},
           {"interface:fe80::1", "fe80::1"}
@@ -168,20 +167,25 @@ defmodule Defang.Type.IPTest do
           {"2001:db8:0:0:0:0:2:1", "2001:db8::2:1"},
           {"2001:db8::1:1:1:1:1", "2001:db8:0:1:1:1:1:1"},
           {"2001:0:0:1:0:0:0:1", "2001:0:0:1::1"},
-          # Section 5.
-          {"::ffff:192.0.2.1", "::ffff:192.0.2.1"},
-          {"0:0:0:0:0:ffff:192.0.2.1", "::ffff:192.0.2.1"},
-          {"::ffff:c000:0201", "::ffff:192.0.2.1"},
           # Zeros at either end, and addresses that are not IPv4-mapped.
           {"1:0:0:0:0:0:0:0", "1::"},
           {"::1:2", "::1:2"},
           {"::102:304", "::102:304"},
           {"::1.2.3.4", "::102:304"},
           {"::ffff:1", "::ffff:1"},
-          {"::ffff:0:1", "::ffff:0.0.0.1"},
           {"64:ff9b::1.2.3.4", "64:ff9b::102:304"}
         ] do
       assert found(text) == [ipv6: value], text
+    end
+
+    # Section 5. IPv4-mapped addresses are IPv4, but the host of a URL stays as written.
+    for {text, value} <- [
+          {"::ffff:192.0.2.1", "::ffff:192.0.2.1"},
+          {"0:0:0:0:0:ffff:192.0.2.1", "::ffff:192.0.2.1"},
+          {"::ffff:c000:0201", "::ffff:192.0.2.1"},
+          {"::ffff:0:1", "::ffff:0.0.0.1"}
+        ] do
+      assert found("http://[#{text}]/") == [url: "http://[#{value}]/"], text
     end
 
     assert found("::1:0/112") == [ipv6_cidr: "::1:0/112"]
@@ -219,6 +223,96 @@ defmodule Defang.Type.IPTest do
           "version 1.2.3.4.Then"
         ] do
       assert found(text) == [], text
+    end
+  end
+
+  test "a network is returned without host bits, which are tagged" do
+    for {text, type, value, tags} <- [
+          {"10.1.2.3/8", :ipv4_cidr, "10.0.0.0/8", [:private, :host_bits]},
+          {"172.15.0.1/12", :ipv4_cidr, "172.0.0.0/12", [:host_bits]},
+          {"1.2.3.4/0", :ipv4_cidr, "0.0.0.0/0", [:host_bits]},
+          {"2001:DB8::1/32", :ipv6_cidr, "2001:db8::/32", [:documentation, :host_bits]},
+          {"10.0.0.0/8", :ipv4_cidr, "10.0.0.0/8", [:private]},
+          {"2001:db8::/32", :ipv6_cidr, "2001:db8::/32", [:documentation]}
+        ] do
+      length = byte_size(text)
+
+      assert [%{type: ^type, value: ^value, tags: ^tags, raw: ^text, start: 0, length: ^length}] =
+               Defang.extract(text),
+             text
+    end
+
+    assert [%{value: "10.0.0.0/8", raw: "10[.]1.2.3/8", defanged: true}] =
+             Defang.extract("10[.]1.2.3/8")
+
+    # The address before the slash is still there.
+    assert found("10.1.2.3/8", types: [:ipv4]) == [ipv4: "10.1.2.3"]
+    assert found("10.1.2.3/8", nested: true) == [ipv4_cidr: "10.0.0.0/8", ipv4: "10.1.2.3"]
+  end
+
+  test "a network is tagged only if all of it is in one special-purpose block" do
+    for {network, tags} <- [
+          {"10.0.0.0/8", [:private]},
+          {"10.1.0.0/16", [:private]},
+          {"10.0.0.0/7", []},
+          {"0.0.0.0/0", []},
+          {"0::/0", []},
+          {"0::/96", [:reserved]},
+          {"224.0.0.0/3", []},
+          {"fe80::/10", [:link_local]},
+          {"fe80::/9", []},
+          {"64:ff9b::a00:0/104", [:private]},
+          {"64:ff9b::/64", []}
+        ] do
+      assert tags(network) == tags, network
+    end
+  end
+
+  test "IPv4-mapped IPv6 addresses are IPv4" do
+    for text <- ["::ffff:1.2.3.4", "::FFFF:1.2.3.4", "0:0:0:0:0:ffff:1.2.3.4", "::ffff:102:304"] do
+      length = byte_size(text)
+
+      assert [
+               %{
+                 type: :ipv4,
+                 value: "1.2.3.4",
+                 raw: ^text,
+                 start: 0,
+                 length: ^length,
+                 confidence: :high
+               }
+             ] = Defang.extract(text),
+             text
+    end
+
+    assert tags("::ffff:10.0.0.1") == [:private]
+
+    # The address inside is returned too, so the value is there twice.
+    assert [%{raw: "::ffff:1.2.3.4"}, %{raw: "1.2.3.4"}] =
+             Defang.extract("::ffff:1.2.3.4", nested: true)
+
+    assert found("::ffff:102:304", types: [:ipv4]) == [ipv4: "1.2.3.4"]
+    assert found("::ffff:102:304", types: [:ipv6, :ipv6_cidr]) == []
+
+    # Not IPv4-mapped.
+    for {text, value, tags} <- [
+          {"::ffff:1", "::ffff:1", [:reserved]},
+          {"::1.2.3.4", "::102:304", [:reserved]},
+          {"64:ff9b::10.0.0.1", "64:ff9b::a00:1", [:private]}
+        ] do
+      assert [%{type: :ipv6, value: ^value, tags: ^tags}] = Defang.extract(text), text
+    end
+  end
+
+  test "IPv4-mapped networks of a prefix of 96 or more are IPv4" do
+    for {text, type, value, tags} <- [
+          {"::ffff:1.2.3.0/120", :ipv4_cidr, "1.2.3.0/24", []},
+          {"::ffff:1.2.3.4/120", :ipv4_cidr, "1.2.3.0/24", [:host_bits]},
+          {"::ffff:0:0/96", :ipv4_cidr, "0.0.0.0/0", []},
+          {"::ffff:10.0.0.0/104", :ipv4_cidr, "10.0.0.0/8", [:private]},
+          {"::ffff:1.2.3.4/64", :ipv6_cidr, "::/64", [:host_bits]}
+        ] do
+      assert [%{type: ^type, value: ^value, tags: ^tags, raw: ^text}] = Defang.extract(text), text
     end
   end
 end

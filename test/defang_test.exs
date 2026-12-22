@@ -40,7 +40,7 @@ defmodule DefangTest do
       assert found("http://1.2.3.4/a") == [url: "http://1.2.3.4/a"]
       assert found("bob@evil.com") == [email: "bob@evil.com"]
       assert found("1.2.3.0/24") == [ipv4_cidr: "1.2.3.0/24"]
-      assert found("::ffff:1.2.3.4") == [ipv6: "::ffff:1.2.3.4"]
+      assert found("::ffff:1.2.3.4") == [ipv4: "1.2.3.4"]
       assert found(@sha256) == [sha256: @sha256]
       assert found("http://evil.com/#{@sha256}") == [url: "http://evil.com/#{@sha256}"]
     end
@@ -324,6 +324,34 @@ defmodule DefangTest do
         assert Defang.defang(text) == defanged
         assert Defang.refang(defanged) == text
       end
+    end
+
+    test "an IPv4-mapped address in hexadecimal gets its colons escaped" do
+      for {text, defanged} <- [
+            {"::ffff:102:304", "[:][:]ffff[:]102[:]304"},
+            {"::ffff:102:304/120", "[:][:]ffff[:]102[:]304/120"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.refang(defanged) == text
+        assert Defang.defang(defanged) == defanged
+        assert Defang.extract(defanged, refang: false) == []
+      end
+    end
+
+    test "escapes what escaping shows, such as a domain glued to an address" do
+      for {text, defanged} <- [
+            {"::ffff:102:304-setup.sh", "[:][:]ffff[:]102[:]304-setup[.]sh"},
+            {"::ffff:102:304a.exeevil.com", "[:][:]ffff[:]102[:]304a[.]exeevil[.]com"},
+            {"http://[::1]/::ffff:102:304", "hxxp://[::1]/[:][:]ffff[:]102[:]304"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.refang(defanged) == text
+        assert Defang.extract(defanged, refang: false, types: [:domain, :ipv4]) == []
+      end
+
+      # Refanged, then escaped again.
+      defanged = "hxxp://[::1]/[:][:]ffff[:]102[:]304"
+      assert Defang.defang(defanged) == defanged
     end
 
     test "leaves no live link, whatever its host" do

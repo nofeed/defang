@@ -104,7 +104,7 @@ defmodule Defang.Type.URL do
   # The host, how much of the text it takes, and the tags of an IP address. A domain in
   # a URL is not ambiguous.
   defp parse_host("[" <> address = host) do
-    with {:address, value, tags} <- address |> String.trim_trailing("]") |> IP.parse(128),
+    with {value, tags} <- address |> String.trim_trailing("]") |> IP.host(),
          do: {"[#{value}]", byte_size(host), tags}
   end
 
