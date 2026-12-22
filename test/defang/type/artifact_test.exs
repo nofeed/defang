@@ -1,0 +1,100 @@
+defmodule Defang.Type.ArtifactTest do
+  # File names, paths, registry keys and user agents, with the rules of the README.
+  use ExUnit.Case, async: true
+
+  import Defang.Helpers
+
+  defp confidence(text), do: Enum.map(Defang.extract(text), &{&1.value, &1.confidence})
+
+  test "file names, with one of the extensions, not inside a dotted name" do
+    assert found("Open invoice.pdf.exe, then stage2.ps1 runs") == [
+             file_name: "invoice.pdf.exe",
+             file_name: "stage2.ps1"
+           ]
+
+    assert found("a.b.exe") == [file_name: "a.b.exe"]
+    assert found("notes.unknownext") == []
+    assert confidence("Payload.EXE") == [{"Payload.EXE", :high}]
+  end
+
+  test "libraries and calls in code are file names of low confidence" do
+    assert confidence("built on Node.js") == [{"Node.js", :low}]
+    assert confidence("console.log(x)") == [{"console.log", :low}]
+  end
+
+  test "a name that is both a file name and a domain is one ambiguous domain" do
+    assert [%{type: :domain, value: "setup.sh", tags: [:ambiguous]}] =
+             Defang.extract("runs setup.sh", nested: true)
+
+    assert [%{type: :domain, tags: []}] = Defang.extract("runs setup[.]sh")
+    assert [%{type: :domain, value: "script.pl", tags: []}] = Defang.extract("script.pl")
+    assert found("my_setup.sh") == [file_name: "my_setup.sh"]
+  end
+
+  test "Windows paths from a drive, a share or a variable" do
+    assert found(~S|Ran C:\Program Files (x86)\Tool\x.exe today|) == [
+             windows_path: ~S|C:\Program Files (x86)\Tool\x.exe|
+           ]
+
+    assert found(~S|\\server\share\a.txt and %APPDATA%\run.ps1|) == [
+             windows_path: ~S|\\server\share\a.txt|,
+             windows_path: ~S|%APPDATA%\run.ps1|
+           ]
+
+    assert confidence(~S|c:\temp\a|) == [{~S|c:\temp\a|, :high}]
+  end
+
+  test "a Windows path ends at a space after its last component, a dot or a lone bracket" do
+    assert found(~S|Dropped C:\Temp\a b and more|) == [windows_path: ~S|C:\Temp\a|]
+    assert found(~S|See C:\Temp\a.|) == [windows_path: ~S|C:\Temp\a|]
+    assert found(~S|(in C:\Temp\a)|) == [windows_path: ~S|C:\Temp\a|]
+    assert found(~S|C:\Temp\(a)|) == [windows_path: ~S|C:\Temp\(a)|]
+  end
+
+  test "paths in escaped JSON have their backslashes halved, and keep \\n" do
+    assert found(~S|{"p":"C:\\Temp\\a.exe"}|) == [windows_path: ~S|C:\Temp\a.exe|]
+    assert found(~S|C:\Users\nick\x|) == [windows_path: ~S|C:\Users\nick\x|]
+  end
+
+  test "Unix paths, of high confidence from a usual directory or ~" do
+    assert confidence("cat /etc/passwd and ~/.ssh/id_rsa") == [
+             {"/etc/passwd", :high},
+             {"~/.ssh/id_rsa", :high}
+           ]
+
+    assert confidence("see /r/netsec") == [{"/r/netsec", :low}]
+    assert found("/etc") == []
+    assert found("http://a.com/etc/passwd", types: [:unix_path]) == []
+    assert found("file:/etc/passwd", types: [:unix_path]) == []
+  end
+
+  test "registry keys, with the full name of the hive" do
+    assert found(~S|Sets HKLM\Software\Microsoft\Windows\CurrentVersion\Run|) == [
+             registry_key: ~S|HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run|
+           ]
+
+    assert found(~S|hkcu:\Software\x and HKEY_USERS\S-1-5-18\y|) == [
+             registry_key: ~S|HKEY_CURRENT_USER\Software\x|,
+             registry_key: ~S|HKEY_USERS\S-1-5-18\y|
+           ]
+
+    assert found("HKLM alone") == []
+  end
+
+  test "user agents, of high confidence only with a comment" do
+    agent =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " <>
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+    assert confidence("UA: #{agent}.") == [{agent, :high}]
+    assert confidence("curl/7.68.0 libcurl/7.68.0") == [{"curl/7.68.0 libcurl/7.68.0", :low}]
+    assert confidence("since Jan/2024") == [{"Jan/2024", :low}]
+  end
+
+  test "protocols and ports are not user agents" do
+    for text <- ["GET / HTTP/1.1", "open TCP/443 and UDP/53", "ICMP/8", "TLS/1.3"],
+        do: assert(found(text) == [], text)
+
+    assert found("Mozilla/5.0 (a (b) c)") == [user_agent: "Mozilla/5.0"]
+  end
+end

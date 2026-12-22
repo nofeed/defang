@@ -47,7 +47,25 @@ defmodule Defang.LinearTimeTest do
         macs: "00:11:22:33:44:55 ",
         pairs: "00:",
         bitcoin: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa ",
-        monero_like: "4" <> String.duplicate("z", 94) <> " "
+        monero_like: "4" <> String.duplicate("z", 94) <> " ",
+        file_names: "a.exe ",
+        dotted_names: "a.",
+        backslashes: "\\",
+        drives: "C:\\",
+        windows_paths: "C:\\a\\b ",
+        spaced_components: "C:\\a b\\",
+        unfinished_spaces: "a ",
+        long_spaced: "C:\\" <> String.duplicate("a ", 500),
+        shares: "\\\\a",
+        variables: "%A%\\",
+        slashes: "/",
+        unix_paths: "/a/b ",
+        registry_keys: "HKLM\\a ",
+        products: "a/1 ",
+        user_agents: "Mozilla/5.0 (a) ",
+        unclosed_comments: "ab/1 (",
+        long_comments: "ab/1 (" <> String.duplicate("x", 500),
+        open_brackets: "("
       ] do
     @tag timeout: 10_000
     test "many #{name}" do
@@ -63,6 +81,15 @@ defmodule Defang.LinearTimeTest do
         assert is_list(Defang.extract(text, nested: true))
       end
     end
+  end
+
+  # Each level takes one more pass of refanging, until the limit.
+  @tag timeout: 10_000
+  test "defanged dots nested deep" do
+    half = div(@size, 2)
+    text = String.duplicate("[", half) <> "." <> String.duplicate("]", half)
+    assert is_list(Defang.extract(text, nested: true))
+    assert is_binary(Defang.refang(text))
   end
 
   # Each one reaches Keccak-256.

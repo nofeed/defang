@@ -162,7 +162,7 @@ defmodule DefangTest do
     end
 
     test "network paths keep the first letter of the host" do
-      assert found(~S(\\nas.evil.com\share)) == [domain: "nas.evil.com"]
+      assert found(~S(\\nas.evil.com\share), types: [:domain]) == [domain: "nas.evil.com"]
     end
 
     test "defanging leaves no live link, and is reverted" do

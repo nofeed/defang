@@ -94,7 +94,7 @@ defmodule Defang.KeccakTest do
   alias Defang.KeccakTest.Reference
 
   property "gives the hashes of the reference, over one block and more" do
-    check all data <- binary(max_length: 300), max_runs: 500 do
+    check all data <- binary(max_length: 300), max_runs: Defang.Generators.runs(500) do
       assert Defang.Keccak.hash(data) == Reference.hash(data)
     end
   end

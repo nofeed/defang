@@ -41,7 +41,7 @@ defmodule Defang.Type.DomainTest do
           "#{long_label}.com",
           long_name
         ] do
-      assert found(text) == [], text
+      assert found(text, types: [:domain]) == [], text
     end
   end
 

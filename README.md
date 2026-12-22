@@ -5,7 +5,8 @@ vendor reports, chat logs. It also refangs and defangs text.
 
 Version 0.4 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
 SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous systems, MAC
-addresses, and Bitcoin and Monero addresses. It can turn them into STIX 2.1 objects and patterns.
+addresses, Bitcoin and Monero addresses, file names, Windows and Unix paths, Windows registry keys
+and user agents. It can turn them into STIX 2.1 objects and patterns.
 
 Requires Elixir 1.20 or later. It has no runtime dependencies: the STIX mapping needs
 [stix](https://hex.pm/packages/stix), which is optional. The checksum of Bitcoin addresses needs
@@ -45,6 +46,10 @@ Defang.extract(text)
 
 Defang.extract(text, types: [:domain])  # evil.com and setup.sh
 Defang.extract(text, nested: true)      # the URL, the domain inside it, and setup.sh
+
+Defang.extract(~S(Drops %APPDATA%\run.ps1, sets HKCU\Software\Microsoft\Windows\CurrentVersion\Run))
+#=> a :windows_path, "%APPDATA%\\run.ps1", and a :registry_key,
+#=>   "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 
 Defang.refang("evil[.]com")             #=> "evil.com"
 Defang.defang("http://evil.com")        #=> "hxxp://evil[.]com"
@@ -87,11 +92,14 @@ Defang.Stix.pattern_text(matches)
 | `:url` | `url` | `url:value` |
 | `:email` | `email-addr` | `email-addr:value` |
 | `:md5`, `:sha1`, `:sha256`, `:sha512` | `file`, with one hash | `file:hashes.MD5`, `file:hashes.'SHA-1'` and so on |
+| `:file_name` | `file`, with its name | `file:name` |
 | `:cve` | `vulnerability`, with `Defang.Stix.vulnerability/1` | none |
 | `:cve`, `:mitre_attack` | an external reference, with `Defang.Stix.external_reference/1` | none |
 
-stix has no objects yet for autonomous systems and MAC addresses, and STIX has none for Bitcoin and
-Monero addresses. For these types, and for CVEs and ATT&CK identifiers, which are not observables,
+stix has no objects yet for autonomous systems, MAC addresses, paths (`directory`) and registry keys
+(`windows-registry-key`). STIX has none for Bitcoin and Monero addresses, and none for user agents,
+which go in the HTTP headers of a `network-traffic` object, which stix does not have yet. For these
+types, and for CVEs and ATT&CK identifiers, which are not observables,
 `observable/1` and `pattern/1` return `{:error, {:unsupported, type}}`. `vulnerability/1` and
 `external_reference/1` return the same error for any type they don't build.
 
@@ -130,12 +138,17 @@ stored, and defangs it without checking it: `evil.zz` and `evil.local` too. IPv6
 every colon in brackets, `2001[:]db8[:][:]1`, which `refang/1` restores. Types that are not network
 addresses come back as they are.
 
+`defang/1` and `defang/2` do not change file names, paths, registry keys or user agents, which are
+not links. The domains, URLs and addresses inside them are defanged: `C:\Temp\setup.zip` becomes
+`C:\Temp\setup[.]zip`.
+
 `refang/1` also changes prose: `Meet (at) noon` becomes `Meet@noon`. Use it on indicators, not to
 show somebody's text.
 
 In raw JSON, the escape sequences `\n`, `\r`, `\t` and `\u` with four digits, such as `\u201c`,
 separate words. Only `\/`, `\u0026` and `\u003d` are decoded, to `/`, `&` and `=`, so URLs are whole.
-The cost is that `CORP\nick.com` is read as `ick.com`.
+The cost is that `CORP\nick.com` is read as `ick.com`. Paths and registry keys are read
+before this, so `C:\Users\nick` keeps its `\n`.
 
 ## Rules against false positives
 
@@ -189,6 +202,40 @@ caller decides.
   groups of four separated by dots. A longer run of pairs, such as a fingerprint, is not one. The
   dotted form with digits only, such as `2023.1105.1200`, has confidence `:low`.
 - **Bitcoin and Monero addresses** of the main network are found only with a valid checksum.
+- **File names** are a name and one of about a hundred extensions of programs, scripts, documents,
+  archives, disk images and keys, such as `invoice.pdf.exe` and `stage2.ps1`. A name inside a
+  dotted name is not one: not `b.exe` in `a.b.exe`. Two kinds have `:low` confidence: names of
+  JavaScript libraries, a capital and small letters before `.js`, such as `Node.js`, and calls in
+  code, a name before an opening bracket, such as `console.log(`.
+- **A name that is both a file name and a domain**, such as `setup.sh`, `invoice.zip` and
+  `readme.md`, is one match: a domain, tagged `:ambiguous` when its TLD is one of those listed
+  above, with the confidence of a domain. The same span is never returned twice, not even with
+  `nested: true`. Defanged, as `setup[.]sh`, or the host of a URL, it is a domain without the tag.
+  A name whose TLD is not one of those, such as `script.pl`, is a domain without the tag. A name
+  that is not a valid domain, such as `my_setup.sh`, is a file name.
+- **Windows paths** start with a drive (`C:\`), a network share (`\\server\share`) or an
+  environment variable (`%APPDATA%\`), then have at least one component. A component can have
+  spaces only if another follows it, as in `C:\Program Files (x86)\x.exe`: a space after the last
+  one ends the path, and so does a space before a hive or a variable, so that
+  `HKCU\Software\Run and HKLM\Software\Run` are two keys. The backslashes of escaped JSON,
+  `C:\\Temp`, are halved in `value`. A final dot and an unbalanced closing bracket are not part
+  of it. Their confidence is `:high`: drives, shares and these variables do not occur in prose.
+- **Unix paths** start with `/` and have two components at least, as in `/etc/passwd`, or start
+  with `~/`. They are not found after a letter, a digit or `:`, so a URL path is not one. Their
+  confidence is `:high` if the first directory is a usual one, such as `etc`, `tmp`, `usr`, `home`
+  or `Users`, or they start with `~/`, and `:low` otherwise, as for `/r/netsec`.
+- **Registry keys** start with a hive, by its name (`HKEY_LOCAL_MACHINE`) or its abbreviation
+  (`HKLM`, `HKCU`, `HKCR`, `HKU`, `HKCC`), in any case, with the colon of PowerShell drives
+  (`HKLM:\`), then at least one key, with the rule for spaces of Windows paths. `value` has the full
+  name of the hive in upper case. Their confidence is `:high`: hive names do not occur in prose.
+- **User agents** are products with versions, such as `Chrome/120.0.0.0`, and comments in brackets,
+  one space apart. A word can come before a product, as in `Mobile Safari/604.1`. A comment closes,
+  or the user agent ends before it. Protocols written the same way, such as `HTTP/1.1`, are not
+  user agents, and neither are ports, such as `TCP/443`. Without a comment, as in `curl/7.68.0`,
+  the confidence is `:low`, because versions of software and dates, such as `Jan/2024`, are written
+  that way too.
+- **Four numbers after a product and a slash** are a version, as in `Chrome/120.0.0.0`, not an
+  IPv4 address.
 
 ## Limitations
 
@@ -200,40 +247,52 @@ caller decides.
 - `fe80::1a.zip` is read as the address `fe80::1a`, and `defang/1` leaves `1a.zip` as it is.
 - Bitcoin and Monero addresses of test networks are not found.
 - `defang/1` changes only URLs, domains, email addresses and IP addresses.
+- Windows paths with forward slashes, such as `C:/Windows`, are not found, and the last component of
+  a path or registry key ends at a space.
+- A backslash before a dot is a defanged dot, so `C:\Users\.ssh` is read as `C:\Users.ssh`.
+- Refanging repeats at most four times, for forms such as `[[.]]` that a first pass leaves
+  defanged, so that time stays linear. Forms nested five deep or more stay partly defanged.
+- User agents with nested brackets end before them.
 
 ## Performance
 
 | 1 MB of | `extract/1` | `defang/1` |
 |---|---|---|
-| prose, without indicators | 0.19 s | 0.14 s |
-| mixed text, with 16,434 indicators | 0.33 s | 0.46 s |
-| `a.b `, repeated: 250,000 invalid domains | 0.44 s | 0.39 s |
-| `hxxp://a.sh `, repeated: 83,333 URLs | 0.89 s | 1.22 s |
+| prose, without indicators | 0.31 s | 0.14 s |
+| mixed text, with 17,928 indicators | 0.51 s | 0.51 s |
+| `a.b `, repeated: 250,000 invalid domains | 0.62 s | 0.40 s |
+| `hxxp://a.sh `, repeated: 83,333 URLs | 1.27 s | 1.46 s |
+| `/etc/a.sh `, repeated: Unix paths | 0.89 s | 0.52 s |
+| `C:\a\b.exe `, repeated: Windows paths | 0.76 s | 0.28 s |
+| `Mozilla/5.0 (`, repeated: comments that never close | 0.52 s | 0.22 s |
+| `\`, repeated | 0.25 s | 0.11 s |
 
-`Defang.Stix.observables/1` takes 7 ms for the 16,434 indicators of the mixed text: each type and
+`Defang.Stix.observables/1` takes 7 ms for the 17,928 indicators of the mixed text: each type and
 value is built once.
 
 These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by machine. Run
 `mix run bench/extract.exs` to measure them. Time grows in proportion to the size of the text, also
 for text made to be slow. `defang/1` reads the text twice if it has anything defanged.
 
-Densely packed URLs are the worst case. They take about 2.7 times as long as mixed text in
-`extract/1`, and 1 MB of them also takes 190 MB of memory. Strings made to look like Monero
-addresses, which each need a Keccak-256 hash, take about as long as mixed text. For untrusted input, limit the size and run
-the extraction with a timeout.
+Densely packed URLs are the worst case. They take about 2.5 times as long as mixed text in
+`extract/1`, which allocates 520 MB for 1 MB of them in all, and 170 MB for mixed text. Strings
+made to look like Monero addresses, which each need a Keccak-256 hash, take less time than mixed
+text. For untrusted input, limit the size and run the extraction with a timeout.
 
 ## Roadmap
 
 Extraction stays pure and without dependencies, and STIX stays optional. Behaviour changes are
 listed first in the changelog.
 
+- **0.5**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
+  and allow and deny lists supplied by the caller, which tag matches and never drop them.
+- **0.6**: streaming extraction for very large inputs, in bounded memory, with a single-pass
+  scanner and a throughput target that includes the worst case.
+- **After stix 0.7**: STIX patterns for networks, with `ISSUBSET`, and objects for paths, registry
+  keys, autonomous systems and MAC addresses when stix has them.
 - **0.9**: release candidate. The API is frozen, including what `confidence: :low` means, and
   fuzzing runs nightly in CI against a corpus of real pastes.
 - **1.0**: stable, with stix 1.0.
-
-After 1.0, new types and features come when a user needs them. Candidates are file names, paths,
-registry keys and user agents, internationalised domains, allow and deny lists, streaming
-extraction, and STIX patterns for networks once stix supports `ISSUBSET`.
 
 ## Development
 

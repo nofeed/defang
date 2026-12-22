@@ -53,6 +53,22 @@ defmodule Defang.Type.IPTest do
     end
   end
 
+  test "four numbers after a product and a slash are a version, as in user agents" do
+    for text <- ["Chrome/120.0.0.0", "(KHTML, like Gecko) Chrome/120.0.0.0 Safari", "Edg/1.2.3.4"] do
+      assert found(text, types: [:ipv4]) == [], text
+    end
+
+    for text <- [
+          "http://1.2.3.4",
+          "evil.com/1.2.3.4",
+          "/api/1.2.3.4",
+          "a//1.2.3.4",
+          "C:\\x/1.2.3.4"
+        ] do
+      assert found(text, types: [:ipv4], nested: true) == [ipv4: "1.2.3.4"], text
+    end
+  end
+
   test "IPv4 networks" do
     assert found("1.2.3.0/24, 0.0.0.0/0.") == [ipv4_cidr: "1.2.3.0/24", ipv4_cidr: "0.0.0.0/0"]
     # Not a prefix length, but still an address.

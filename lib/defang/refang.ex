@@ -1,9 +1,14 @@
 defmodule Defang.Refang do
   @moduledoc false
-  # Undoes defanging in one pass, recording every replacement so that a span of
-  # the result can be traced back to the bytes it came from.
+  # Undoes defanging, recording every replacement so that a span of the result can be
+  # traced back to the bytes it came from. A pass can make a new defanged form of what
+  # was around a replacement, as "[[.]]" gives "[.]", so passes repeat until one changes
+  # nothing, at most @passes times: each nesting needs one more, and without a limit
+  # [[[[.]]]] nested 100,000 deep would take quadratic time.
 
   import Defang.Chars, only: [is_alnum: 1]
+
+  @passes 4
 
   @enforce_keys [:text, :edits]
   defstruct [:text, :edits]
@@ -14,8 +19,9 @@ defmodule Defang.Refang do
            {out :: non_neg_integer(), out_size :: non_neg_integer(), start :: non_neg_integer(),
             size :: pos_integer(), defang? :: boolean()}
 
-  # A tuple, for binary search.
-  @type t :: %__MODULE__{text: binary(), edits: tuple()}
+  # The edits of each pass that changed something, the last pass first. Each is a tuple,
+  # for binary search.
+  @type t :: %__MODULE__{text: binary(), edits: [tuple()]}
 
   defguardp is_blank(char) when char in ~c" \t"
   # Full-width full stop, ideographic full stop and its half-width form.
@@ -28,12 +34,19 @@ defmodule Defang.Refang do
 
   # Treats the text as it is.
   @spec identity(binary()) :: t()
-  def identity(text), do: %__MODULE__{text: text, edits: {}}
+  def identity(text), do: %__MODULE__{text: text, edits: []}
 
   @spec refang(binary()) :: t()
-  def refang(text) do
-    {out, edits} = scan(text, nil, 0, <<>>, [])
-    %__MODULE__{text: out, edits: edits |> Enum.reverse() |> List.to_tuple()}
+  def refang(text), do: refang(text, [])
+
+  defp refang(text, passes) when length(passes) == @passes,
+    do: %__MODULE__{text: text, edits: passes}
+
+  defp refang(text, passes) do
+    case scan(text, nil, 0, <<>>, []) do
+      {_out, []} -> %__MODULE__{text: text, edits: passes}
+      {out, edits} -> refang(out, [edits |> Enum.reverse() |> List.to_tuple() | passes])
+    end
   end
 
   # `prev` is the last character written, `at` the position in the input.
@@ -160,10 +173,17 @@ defmodule Defang.Refang do
   defp skip_blanks(text), do: text
 
   # Finds the input bytes behind a span of the refanged text, and whether they were
-  # defanged.
+  # defanged, through every pass from the last.
   @spec locate(t(), non_neg_integer(), pos_integer()) ::
           {start :: non_neg_integer(), length :: pos_integer(), defanged? :: boolean()}
-  def locate(%__MODULE__{edits: edits}, start, length) do
+  def locate(%__MODULE__{edits: passes}, start, length) do
+    Enum.reduce(passes, {start, length, false}, fn edits, {start, length, defanged?} ->
+      {start, length, more?} = locate_in(edits, start, length)
+      {start, length, defanged? or more?}
+    end)
+  end
+
+  defp locate_in(edits, start, length) do
     last = start + length - 1
     first_edit = last_edit_until(edits, start, 0, tuple_size(edits))
     last_edit = next_edits_until(edits, last, first_edit)

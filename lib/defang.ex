@@ -17,7 +17,12 @@ defmodule Defang do
   # The types that `defang/1` changes.
   @network [Type.URL, Type.Email, Type.Domain, Type.IPv4, Type.IPv6]
   @modules @network ++
-             [Type.Hash, Type.CVE, Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero]
+             [Type.Hash, Type.CVE, Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero] ++
+             [Type.FileName, Type.FilePath, Type.RegistryKey, Type.UserAgent]
+
+  # Paths and registry keys are read before escape sequences are blanked: in C:\temp,
+  # \t is a separator and a letter.
+  @raw [Type.FilePath, Type.RegistryKey]
   @types Enum.flat_map(@modules, & &1.types())
   @network_types Enum.flat_map(@network, & &1.types())
 
@@ -79,7 +84,8 @@ defmodule Defang do
 
     matches =
       for module <- modules,
-          {start, {type, value, length, extra}} <- module.matches(words),
+          {start, {type, value, length, extra}} <-
+            module.matches(if module in @raw, do: source.text, else: words),
           not Chars.glued?(words, start, length) do
         {start, length, defanged} = Refang.locate(source, start, length)
 
@@ -205,7 +211,7 @@ defmodule Defang do
     # What refanging hides is escaped too: without a zero-width space after it, a domain
     # can be glued to the next word.
     defanged =
-      if source.edits == {}, do: escaped, else: escape(escaped, Refang.identity(escaped))
+      if source.edits == [], do: escaped, else: escape(escaped, Refang.identity(escaped))
 
     hxxp(defanged)
   end

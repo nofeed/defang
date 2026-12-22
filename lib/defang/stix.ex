@@ -18,11 +18,14 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     | `:url` | `url` |
     | `:email` | `email-addr` |
     | `:md5`, `:sha1`, `:sha256`, `:sha512` | `file`, with one entry in `hashes` |
+    | `:file_name` | `file`, with its `name` |
     | `:cve` | `vulnerability`, with `vulnerability/1` |
     | `:cve`, `:mitre_attack` | an external reference, with `external_reference/1` |
 
-    stix has no objects yet for autonomous systems and MAC addresses, and STIX has
-    none for cryptocurrency addresses. For these types, and for CVEs and ATT&CK
+    stix has no objects yet for autonomous systems, MAC addresses, paths (`directory`)
+    and registry keys (`windows-registry-key`). STIX has none for cryptocurrency
+    addresses and user agents, which go in the headers of `network-traffic`, an object
+    stix does not have yet. For these types, and for CVEs and ATT&CK
     identifiers, which are not observables, `observable/1` and `pattern/1` return
     `{:error, {:unsupported, type}}`. `vulnerability/1` and `external_reference/1`
     return the same error for any type they don't build.
@@ -83,6 +86,8 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     @spec observable(Match.t()) :: {:ok, observable()} | {:error, error()}
     def observable(%Match{type: type, value: value}) when is_map_key(@hashes, type),
       do: File.new(hashes: %{@hashes[type] => value})
+
+    def observable(%Match{type: :file_name, value: value}), do: File.new(name: value)
 
     def observable(%Match{type: type, value: value}) when is_map_key(@modules, type),
       do: @modules[type].new(value: value)
@@ -220,6 +225,8 @@ if Code.ensure_loaded?(Stix.V21.IPv4Addr) do
     defp comparison(match) do
       with {:ok, object} <- observable(match), do: {:ok, compare(object)}
     end
+
+    defp compare(%File{hashes: nil, name: name}), do: {:compare, {"file", ["name"]}, :eq, name}
 
     defp compare(%File{hashes: hashes}) do
       [{name, value}] = Map.to_list(hashes)

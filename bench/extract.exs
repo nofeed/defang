@@ -11,7 +11,12 @@ inputs =
         {"mixed, 1 MB", sample},
         {"prose, 1 MB", prose},
         {"dense URLs, 1 MB", "hxxp://a.sh "},
-        {"invalid domains, 1 MB", "a.b "}
+        {"invalid domains, 1 MB", "a.b "},
+        {"dense Windows paths, 1 MB", ~S(C:\a\b.exe )},
+        {"backslashes, 1 MB", "\\"},
+        {"dense Unix paths, 1 MB", "/etc/a.sh "},
+        {"dense user agents, 1 MB", "Mozilla/5.0 (X11) Gecko/20100101 "},
+        {"unclosed comments, 1 MB", "Mozilla/5.0 ("}
       ],
       into: %{} do
     copies = div(1_000_000, byte_size(unit)) + 1
@@ -32,8 +37,8 @@ Benchee.run(
     "defang/1" => &Defang.defang/1
   },
   inputs: inputs,
-  warmup: 1,
-  time: 3
+  warmup: 0.5,
+  time: 1.5
 )
 
 # The STIX objects of the indicators found in the mixed text.

@@ -37,8 +37,9 @@ defmodule Defang.Type.IPv4 do
   defp type(:address), do: :ipv4
   defp type(:network), do: :ipv4_cidr
 
-  # "version 1.2.3.4", "ver. 1.2.3.4". The 16 bytes are the longest label with its
-  # blanks, and the character before it. They are read from the end.
+  # "version 1.2.3.4", "ver. 1.2.3.4", and a product in a user agent, "Chrome/1.2.3.4".
+  # The 16 bytes are the longest label with its blanks, and the character before it.
+  # They are read from the end.
   defp version?(before) do
     before
     |> binary_part(byte_size(before), -min(byte_size(before), 16))
@@ -52,11 +53,18 @@ defmodule Defang.Type.IPv4 do
     do: version_label?(rest, blanks - 1)
 
   defp version_label?([char | rest], _blanks) when char in ~c".:", do: version_word?(rest)
+  defp version_label?([?/ | rest], _blanks), do: product?(rest)
   defp version_label?(rest, _blanks), do: version_word?(rest)
 
   defp version_word?(~c"noisrev" ++ rest), do: word_start?(rest)
   defp version_word?(~c"rev" ++ rest), do: word_start?(rest)
   defp version_word?(_rest), do: false
+
+  # A name that starts with a letter, not after a dot or a slash: not evil.com/1.2.3.4.
+  defp product?(rest) do
+    {name, rest} = Enum.split_while(rest, &(is_alnum(&1) or &1 in ~c"_-"))
+    List.last(name) in ?a..?z and not match?([char | _] when char in ~c"./:\\", rest)
+  end
 
   defp word_start?([char | _]) when is_alnum(char), do: false
   defp word_start?(_rest), do: true
