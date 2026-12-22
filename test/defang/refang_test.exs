@@ -56,6 +56,23 @@ defmodule Defang.RefangTest do
     end
   end
 
+  test "a scheme only before what refangs to ://" do
+    for {text, refanged} <- [
+          {"fxp:[:]", "fxp::"},
+          {"hxxp:[:]x", "hxxp::x"},
+          {"hxxp[:]x", "hxxp:x"},
+          {"hxxps:[/]x", "hxxps:/x"},
+          {"fxp:\\x", "fxp:\\x"},
+          {"hxxp:\\/\\/evil.com", "http://evil.com"},
+          {"hxxp[:][/][/]evil.com", "http://evil.com"},
+          {"hxxp[://]evil.com", "http://evil.com"}
+        ] do
+      assert Defang.refang(text) == refanged, text
+    end
+
+    assert Defang.refang(Defang.defang("fxp:::ffff:102:304")) == "fxp:::ffff:102:304"
+  end
+
   test "a path separator" do
     assert found("hxxp://evil[.]com[/]a") == [url: "http://evil.com/a"]
   end

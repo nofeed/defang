@@ -12,7 +12,7 @@ defmodule Defang do
   The README lists the rules that avoid false positives.
   """
 
-  alias Defang.{Chars, Match, Refang, Type}
+  alias Defang.{Chars, IP, Match, Refang, Type}
 
   # The types that `defang/1` changes.
   @network [Type.URL, Type.Email, Type.Domain, Type.IPv4, Type.IPv6]
@@ -215,19 +215,32 @@ defmodule Defang do
   """
   @spec defang(binary()) :: binary()
   def defang(text) when is_binary(text) do
-    text |> escape(Refang.refang(text)) |> hxxp() |> settle()
+    source = Refang.refang(text)
+
+    case pass(text, source) do
+      # Read as it is, the text is the same, so nothing is hidden.
+      ^text when source.edits == [] -> text
+      escaped -> settle(escaped)
+    end
   end
 
-  # Escaping can show what was hidden: without a zero-width space after it, a domain can
-  # be glued to the next word, "::ffff:102:304-setup.sh" is a domain once the address
-  # before it is escaped, and the path of "hxxp://[::1]/::ffff:102:304" is no longer
-  # part of a URL. A pass only escapes, so this ends.
+  # Each pass reads the text refanged, as another call would, then as it is: escaping
+  # can show what was hidden. Without a zero-width space after it, a domain can be glued
+  # to the next word, "::ffff:102:304-setup.sh" is a domain once the address before it is
+  # escaped, and the path of "hxxp://[::1]/::ffff:102:304" is no longer part of a URL.
+  # Refanged, "1a::ffff:1[.]2[.]3[.]4@setup.sh" has an email address. A pass gives each
+  # indicator the form of `defang/2`, and the next pass keeps it, so this ends once
+  # escaping shows nothing new.
   defp settle(text) do
-    case text |> escape(Refang.identity(text)) |> hxxp() do
+    escaped = pass(text, Refang.refang(text))
+
+    case pass(escaped, Refang.identity(escaped)) do
       ^text -> text
       escaped -> settle(escaped)
     end
   end
+
+  defp pass(text, source), do: text |> escape(source) |> hxxp()
 
   @doc """
   Defangs one value of a known type, such as a value that `extract/2` returned before
@@ -283,11 +296,8 @@ defmodule Defang do
         live = refang(match.raw)
 
         # An IPv4-mapped address written in hexadecimal has no dots: its colons are
-        # escaped, as `defang/2` does for IPv6.
-        marks =
-          if match.type in [:ipv4, :ipv4_cidr] and not String.contains?(live, "."),
-            do: [":"],
-            else: [".", "@"]
+        # escaped, as `defang/2` does for IPv6, also in a network of a shorter prefix.
+        marks = if mapped_hex?(match.type, live), do: [":"], else: [".", "@"]
 
         raw = String.replace(live, marks, &"[#{&1}]")
         {[between, raw], match.start + match.length}
@@ -295,4 +305,11 @@ defmodule Defang do
 
     IO.iodata_to_binary([parts, binary_part(text, position, byte_size(text) - position)])
   end
+
+  defp mapped_hex?(type, live) when type in [:ipv4, :ipv4_cidr, :ipv6_cidr] do
+    [address | _prefix] = :binary.split(live, "/")
+    not String.contains?(address, ".") and match?({:ipv4, _, _}, IP.parse(address))
+  end
+
+  defp mapped_hex?(_type, _live), do: false
 end

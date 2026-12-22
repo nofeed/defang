@@ -131,11 +131,24 @@ defmodule Defang.Refang do
 
   defp scheme(_text), do: :error
 
-  # The letters of a scheme also occur inside paths and at the start of domains.
+  # The letters of a scheme also occur inside paths and at the start of domains, so a
+  # scheme is only where what follows refangs to ://.
   defp scheme_end?(<<s, rest::binary>>) when s in ~c"sS", do: scheme_end?(rest)
-  defp scheme_end?(<<":", next, _::binary>>) when next in ~c"/[\\", do: true
-  defp scheme_end?(<<"[:", _::binary>>), do: true
-  defp scheme_end?(_text), do: false
+  defp scheme_end?(text), do: url_start?(text, "://")
+
+  defp url_start?(_text, ""), do: true
+  defp url_start?(<<char, rest::binary>>, <<char, left::binary>>), do: url_start?(rest, left)
+  defp url_start?(<<"\\/", rest::binary>>, "/" <> left), do: url_start?(rest, left)
+
+  defp url_start?(text, left) do
+    with {part, rest} <- separator(text),
+         size = byte_size(part),
+         <<^part::binary-size(^size), left::binary>> <- left do
+      url_start?(rest, left)
+    else
+      _ -> false
+    end
+  end
 
   defp to_t(?x), do: ?t
   defp to_t(?X), do: ?T
