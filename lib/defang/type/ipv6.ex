@@ -4,8 +4,9 @@ defmodule Defang.Type.IPv6 do
 
   alias Defang.{IP, Type}
 
+  # IPv4-mapped addresses are IPv4.
   @impl true
-  def types, do: [:ipv6, :ipv6_cidr]
+  def types, do: [:ipv4, :ipv4_cidr, :ipv6, :ipv6_cidr]
 
   # The second way to start is after a label: "src:fe80::1". A group has at most
   # four hexadecimal digits, so any other word before a colon is a label.
@@ -28,15 +29,12 @@ defmodule Defang.Type.IPv6 do
 
   defp parse(candidate, _before) do
     with true <- address_like?(candidate),
-         {kind, value, tags} <- IP.parse(candidate, 128) do
-      {type(kind), value, byte_size(candidate), tags: tags}
+         {type, value, tags} <- IP.parse(candidate) do
+      {type, value, byte_size(candidate), tags: tags}
     else
       _ -> :error
     end
   end
-
-  defp type(:address), do: :ipv6
-  defp type(:network), do: :ipv6_cidr
 
   # Eight pairs of digits are an EUI-64 or a key fingerprint.
   defp address_like?(

@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+### Behaviour changes
+
+- Networks are returned without host bits, so the same network written two ways is one value:
+  `10.1.2.3/8` gives `10.0.0.0/8` and `2001:db8::1/32` gives `2001:db8::/32`. A network written
+  with host bits is tagged `:host_bits`, since the text can also be an address with its netmask.
+  `raw` and the position stay as written, and the address before the slash is still returned
+  with `nested: true` or `types: [:ipv4]`. A network gets a tag such as `:private` only if all of
+  it is in that block: `10.0.0.0/7`, which also holds `11.0.0.0/8`, and `0.0.0.0/0` were tagged and
+  are not now. `Defang.Stix` builds the object from the new value, so the identifier of a network
+  written with host bits changes. `defang/1` and `defang/2` do not change.
+- IPv4-mapped IPv6 addresses are IPv4: `::ffff:1.2.3.4` and `::ffff:102:304` give the `:ipv4`
+  `1.2.3.4`, with the whole text as `raw`, so `types: [:ipv4]` returns them and `types: [:ipv6]`
+  no longer does. Mapped networks of a prefix of 96 or more are IPv4 networks:
+  `::ffff:1.2.3.4/120` gives `1.2.3.0/24`. With `nested: true` the IPv4 address inside is returned
+  too. `::ffff:1`, IPv4-compatible and NAT64 addresses stay IPv6, and a URL keeps its host as
+  written. `Defang.Stix` gives an `ipv4-addr` object and pattern for them, with a new identifier.
+  `defang/1` brackets the colons of a mapped address written in hexadecimal:
+  `[:][:]ffff[:]102[:]304`. It then escapes again what that shows, until nothing changes:
+  `::ffff:102:304-setup.sh` gives `[:][:]ffff[:]102[:]304-setup[.]sh`.
+
 ## [0.4.1] - 2026-12-22
 
 ### Behaviour changes
@@ -175,7 +197,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/nofeed/defang/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/nofeed/defang/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nofeed/defang/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/nofeed/defang/compare/v0.3.0...v0.3.1

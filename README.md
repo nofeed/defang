@@ -3,7 +3,7 @@
 Finds indicators of compromise (IOCs) in any text, defanged or not: phishing emails, alerts,
 vendor reports, chat logs. It also refangs and defangs text.
 
-Version 0.4 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
+Version 0.5 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
 SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous systems, MAC
 addresses, Bitcoin and Monero addresses, file names, Windows and Unix paths, Windows registry keys
 and user agents. It can turn them into STIX 2.1 objects and patterns.
@@ -19,7 +19,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.4.1"}
+    {:defang, "~> 0.5.0"}
   ]
 end
 ```
@@ -136,7 +136,8 @@ every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not r
 
 `defang/2` takes one value and its type, such as a value that `extract/2` returned and that was
 stored, and defangs it without checking it: `evil.zz` and `evil.local` too. IPv6 addresses get
-every colon in brackets, `2001[:]db8[:][:]1`, which `refang/1` restores. Types that are not network
+every colon in brackets, `2001[:]db8[:][:]1`, which `refang/1` restores. So does `defang/1` for an
+IPv4-mapped address in hexadecimal, `::ffff:102:304`, which is an IPv4 address. Types that are not network
 addresses come back as they are.
 
 `defang/1` and `defang/2` do not change file names, paths, registry keys or user agents, which are
@@ -184,7 +185,14 @@ caller decides.
   confidence is `:low`: it can also be a version, as in `lib-1.2.3.4.jar`, or part of a host name,
   as in `4.3.2.1.in-addr.arpa`, where it is only returned with `nested: true` or `types: [:ipv4]`.
 - **IPv6** addresses need a digit, because `a::b` is usually code. Eight pairs of digits are a
-  hardware address or a fingerprint.
+  hardware address or a fingerprint. IPv4-mapped addresses (`::ffff:0:0/96`), such as
+  `::ffff:1.2.3.4`, are IPv4 addresses, with `1.2.3.4` as their value and the whole text as `raw`.
+  So are mapped networks of a prefix of 96 or more: `::ffff:1.2.3.0/120` gives `1.2.3.0/24`. NAT64
+  (`64:ff9b::/96`) and IPv4-compatible (`::1.2.3.4`) addresses stay IPv6.
+- **Networks** have every bit after the prefix set to zero: `10.1.2.3/8` gives `10.0.0.0/8`, tagged
+  `:host_bits`, since the text can also be an address with its netmask. That address is returned
+  with `nested: true` or `types: [:ipv4]`. A network is tagged `:private` and so on only if all of
+  it is in that block: `10.0.0.0/7` and `0.0.0.0/0` are not tagged.
 - **Hashes** are whole runs of hexadecimal digits. Their confidence is `:low` unless the nearest
   label in the 64 bytes before them, on the same line, names the algorithm or says `hash`,
   `checksum` or `digest`, also in the plural. Labels start a word, as in `file_md5` and `fileHash`, so `rehash`,
@@ -287,9 +295,10 @@ what the types need: with the types of 0.3, prose takes 0.20 s.
 Extraction stays pure and without dependencies, and STIX stays optional. Behaviour changes are
 listed first in the changelog.
 
-- **0.5**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
+- **0.5**: networks without host bits, and IPv4-mapped IPv6 addresses as IPv4.
+- **0.6**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
   and allow and deny lists supplied by the caller, which tag matches and never drop them.
-- **0.6**: streaming extraction for very large inputs, in bounded memory, with a single-pass
+- **0.7**: streaming extraction for very large inputs, in bounded memory, with a single-pass
   scanner and a throughput target that includes the worst case.
 - **After stix 0.7**: STIX patterns for networks, with `ISSUBSET`, and objects for paths, registry
   keys, autonomous systems and MAC addresses when stix has them.

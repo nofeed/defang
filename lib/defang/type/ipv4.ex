@@ -24,18 +24,21 @@ defmodule Defang.Type.IPv4 do
     address = String.replace_suffix(candidate, ".", "")
 
     with false <- version?(before),
-         {kind, value, tags} <- IP.parse(address, 32),
-         # A leading zero means octal to some software and nothing to other.
-         true <- value == address do
+         false <- leading_zero?(address),
+         {type, value, tags} <- IP.parse(address) do
       confidence = if address == candidate, do: :high, else: :low
-      {type(kind), value, byte_size(address), tags: tags, confidence: confidence}
+      {type, value, byte_size(address), tags: tags, confidence: confidence}
     else
       _ -> :error
     end
   end
 
-  defp type(:address), do: :ipv4
-  defp type(:network), do: :ipv4_cidr
+  # A leading zero means octal to some software and nothing to other.
+  defp leading_zero?(address) do
+    address
+    |> :binary.split([".", "/"], [:global])
+    |> Enum.any?(&match?("0" <> <<_, _::binary>>, &1))
+  end
 
   # "version 1.2.3.4", "ver. 1.2.3.4", and a product in a user agent, "Chrome/1.2.3.4".
   # The 16 bytes are the longest label with its blanks, and the character before it.
