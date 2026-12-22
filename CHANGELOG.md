@@ -17,11 +17,13 @@ All notable changes to this project are documented here. The format is based on
 - `refang/1` refangs `hxxp`, `fxp` and the other schemes only where what follows refangs to `://`:
   `fxp:[:]` gave `ftp::` and gives `fxp::` now, and `hxxp:[:]x` gives `hxxp::x`. So
   `refang(defang("fxp:::ffff:102:304"))` is the text again. Every form that gave `://` still works.
-- Calling `defang/1` again changes nothing, also when refanging shows an indicator:
-  `1a::ffff:1.2.3.4@setup.sh` gave `1a::ffff:1[.]2[.]3[.]4@setup[.]sh`, whose `@` a second call
-  escaped, and gives `1a::ffff:1[.]2[.]3[.]4[@]setup[.]sh` now. Each pass reads the text refanged,
-  as a new call does, so `defang/1` takes longer on text with indicators to escape: 1 MB of the
-  mixed text takes 0.93 s against 0.53 s in 0.5.0, and `hxxp://a.sh ` repeated 3.8 s against 1.8 s.
+- Calling `defang/1` again changes nothing, also when refanging shows an indicator. Of two
+  indicators that overlap, `defang/1` escapes the longer one once refanged, which escaping does not
+  change, where it took the longer one as written. `1a::ffff:1.2.3.4@setup.sh` still gives
+  `1a::ffff:1[.]2[.]3[.]4@setup[.]sh`, but a second call escaped the `@` of the email address,
+  which the escaped dots had made the longer one, and keeps the text now. This costs a refang of
+  each indicator: `hxxp://a.sh ` repeated takes 2.5 s against 1.8 s in 0.5.0, and 1 MB of the
+  mixed text 0.57 s against 0.53 s.
 
 ### Performance
 

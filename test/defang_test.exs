@@ -354,7 +354,7 @@ defmodule DefangTest do
       text = "1a::ffff:1.2.3.4@setup.sh"
       defanged = Defang.defang(text)
       assert Defang.defang(defanged) == defanged
-      assert defanged == "1a::ffff:1[.]2[.]3[.]4[@]setup[.]sh"
+      assert defanged == "1a::ffff:1[.]2[.]3[.]4@setup[.]sh"
     end
 
     test "escapes what escaping shows, such as a domain glued to an address" do
