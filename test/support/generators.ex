@@ -72,14 +72,14 @@ defmodule Defang.Generators do
   end
 
   def user_agent do
-    product =
-      gen all name <-
-                member_of(
-                  ~w(Mozilla AppleWebKit Chrome Safari Gecko Firefox curl Wget python-requests)
-                ),
+    names = ~w(AppleWebKit Chrome Safari Gecko Firefox curl Wget python-requests)
+
+    product = fn names ->
+      gen all name <- member_of(names),
               version <- list_of(integer(0..999), min_length: 1, max_length: 4) do
         "#{name}/#{Enum.join(version, ".")}"
       end
+    end
 
     comment =
       map(
@@ -90,9 +90,12 @@ defmodule Defang.Generators do
         &"(#{Enum.join(&1, "; ")})"
       )
 
-    gen all first <- product,
+    # Mozilla starts a user agent, and only the first product can be it.
+    later = product.(names)
+
+    gen all first <- product.(["Mozilla" | names]),
             items <-
-              list_of(one_of([product, comment, map(product, &"Mobile #{&1}")]), max_length: 5) do
+              list_of(one_of([later, comment, map(later, &"Mobile #{&1}")]), max_length: 5) do
       {:user_agent, Enum.join([first | items], " ")}
     end
   end
