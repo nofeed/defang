@@ -20,7 +20,7 @@ defmodule Defang.Type.RegistryKey do
   # at least one key. The value has the full name of the hive, in upper case.
   @impl true
   def matches(text) do
-    ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?i:HKEY_(?:LOCAL_MACHINE|CURRENT_USER|CLASSES_ROOT|USERS|CURRENT_CONFIG)|HK(?:LM|CU|CR|U|CC)):?#{FilePath.components()}/
+    ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))#{FilePath.hive()}:?#{FilePath.components()}/
     |> Regex.scan(text, return: :index)
     |> List.flatten()
     |> Type.parse_all(text, &parse/2)

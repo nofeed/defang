@@ -11,11 +11,19 @@ defmodule Defang.Type.FilePath do
   @impl true
   def types, do: [:windows_path, :unix_path]
 
+  @doc "The regular expression of a registry hive, by its name or its abbreviation."
+  @spec hive() :: String.t()
+  def hive,
+    do:
+      "(?i:HKEY_(?:LOCAL_MACHINE|CURRENT_USER|CLASSES_ROOT|USERS|CURRENT_CONFIG)" <>
+        "|HK(?:LM|CU|CR|U|CC))"
+
   @doc """
   The regular expression of what follows the start of a Windows path or registry key:
   components after backslashes, doubled in escaped JSON. A component can have spaces
   only if another follows it, as in `C:\\Program Files\\x.exe`, because a space after
-  the last one is where the path ends.
+  the last one is where the path ends. A word after a space does not start a variable or
+  a hive, so that `HKCU\\Run and HKLM\\Run` are two keys.
 
   Each component is matched once, so the time stays linear.
   """
@@ -23,8 +31,9 @@ defmodule Defang.Type.FilePath do
   def components do
     separator = ~S"\\{1,2}"
     part = ~S{[^\s\\/:*?"<>|,;'\[\]]++}
+    word = "(?!%|#{hive()}(?![A-Za-z0-9_]))#{part}"
 
-    "(?=#{separator}#{part})(?>#{separator}#{part}(?: #{part})*+(?=#{separator}))*+" <>
+    "(?=#{separator}#{part})(?>#{separator}#{part}(?: #{word})*+(?=#{separator}))*+" <>
       "(?:#{separator}#{part})?"
   end
 
