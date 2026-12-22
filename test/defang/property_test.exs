@@ -25,6 +25,8 @@ defmodule Defang.PropertyTest do
               # See the rule for versions.
               not String.match?(before, ~r/ver\s*\z/),
               rest <- prose(),
+              # A comment in brackets after a user agent is part of it.
+              type != :user_agent or not String.starts_with?(rest, "("),
               max_runs: runs(500) do
       text = before <> raw <> " " <> rest
       start = byte_size(before)
@@ -57,7 +59,8 @@ defmodule Defang.PropertyTest do
           ~w<C: \\ %APPDATA% HKLM HKLM: ~/ /etc /tmp a.exe .exe Mozilla/5.0 curl/7 (KHTML>
       )
 
-    check all pieces <- list_of(pieces, max_length: 30), max_runs: runs(5000) do
+    check all pieces <- list_of(pieces, max_length: 30),
+              max_runs: runs(5000) do
       text = IO.iodata_to_binary(pieces)
       defanged = Defang.defang(text)
       refute defanged =~ ~r/(?<![A-Za-z0-9])(https?|ftp):\/\//i

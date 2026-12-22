@@ -162,7 +162,14 @@ defmodule Defang.Generators do
     gen all scheme <- member_of(~w(http https ftp)),
             {_, host} <- one_of([domain(), ipv4()]),
             port <- one_of([constant(""), map(integer(1..65_535), &":#{&1}")]),
-            path <- list_of(string([?a..?z, ?A..?Z, ?0..?9, ?_, ?%, ?=], min_length: 1)) do
+            # Paths grow with the square of the size, which grows by one each run: capped at 500,
+            # the most runs of a property by default, so `DEFANG_MAX_RUNS` adds examples, not
+            # paths of megabytes. stream_data 1.4.0 ignores `max_generation_size`.
+            path <-
+              scale(
+                list_of(string([?a..?z, ?A..?Z, ?0..?9, ?_, ?%, ?=], min_length: 1)),
+                &min(&1, 500)
+              ) do
       {:url, "#{scheme}://#{host}#{port}#{Enum.map(path, &"/#{&1}")}"}
     end
   end
