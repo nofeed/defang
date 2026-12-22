@@ -89,6 +89,11 @@ defmodule Defang.RefangTest do
     end
   end
 
+  test "refangs nested forms four deep at most, so that time stays linear" do
+    assert Defang.refang("evil[[[[.]]]]com") == "evil.com"
+    assert Defang.refang("evil[[[[[.]]]]]com") == "evil[.]com"
+  end
+
   test "leaves other text alone" do
     for text <- [
           "",

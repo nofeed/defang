@@ -3,9 +3,12 @@ defmodule Defang.Refang do
   # Undoes defanging, recording every replacement so that a span of the result can be
   # traced back to the bytes it came from. A pass can make a new defanged form of what
   # was around a replacement, as "[[.]]" gives "[.]", so passes repeat until one changes
-  # nothing.
+  # nothing, at most @passes times: each nesting needs one more, and without a limit
+  # [[[[.]]]] nested 100,000 deep would take quadratic time.
 
   import Defang.Chars, only: [is_alnum: 1]
+
+  @passes 4
 
   @enforce_keys [:text, :edits]
   defstruct [:text, :edits]
@@ -36,8 +39,9 @@ defmodule Defang.Refang do
   @spec refang(binary()) :: t()
   def refang(text), do: refang(text, [])
 
-  # Every pass that changes something makes the text shorter, or turns an x of a scheme
-  # into a t, so passes end.
+  defp refang(text, passes) when length(passes) == @passes,
+    do: %__MODULE__{text: text, edits: passes}
+
   defp refang(text, passes) do
     case scan(text, nil, 0, <<>>, []) do
       {_out, []} -> %__MODULE__{text: text, edits: passes}
