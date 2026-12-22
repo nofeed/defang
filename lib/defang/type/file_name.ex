@@ -40,12 +40,15 @@ defmodule Defang.Type.FileName do
   defp trie(words) do
     words
     |> Enum.group_by(&binary_part(&1, 0, 1), &binary_part(&1, 1, byte_size(&1) - 1))
-    |> Enum.map_join("|", fn {first, rests} ->
-      case Enum.reject(rests, &(&1 == "")) do
-        [] -> first
-        more -> "#{first}(?:#{trie(more)})#{if "" in rests, do: "?"}"
-      end
-    end)
+    |> Enum.map_join("|", fn {first, rests} -> first <> rest(rests) end)
+  end
+
+  # The rest of the words after a letter, optional if one word ends there.
+  defp rest(rests) do
+    case Enum.reject(rests, &(&1 == "")) do
+      [] -> ""
+      more -> "(?:#{trie(more)})#{if "" in rests, do: "?"}"
+    end
   end
 
   # A name that is also a domain, as setup.sh is, is left to the domain, which is tagged
