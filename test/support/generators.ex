@@ -162,6 +162,17 @@ defmodule Defang.Generators do
     end
   end
 
+  @doc """
+  An IPv4-mapped address in hexadecimal only, as in `::ffff:102:304`. URLs have it in
+  their paths and queries only: as a host, `extract/2` writes it with dots, and the form
+  with dots, `::ffff:1.2.3.4`, is left live by `defang/2`. Each has a property of its own.
+  """
+  def mapped do
+    gen all a <- integer(0..0xFFFF), b <- integer(0..0xFFFF) do
+      "::ffff:#{Integer.to_string(a, 16)}:#{Integer.to_string(b, 16)}"
+    end
+  end
+
   def url do
     gen all scheme <- member_of(~w(http https ftp)),
             {_, host} <- one_of([domain(), ipv4()]),
@@ -171,12 +182,23 @@ defmodule Defang.Generators do
             # paths of megabytes. stream_data 1.4.0 ignores `max_generation_size`.
             path <-
               scale(
-                list_of(string([?a..?z, ?A..?Z, ?0..?9, ?_, ?%, ?=], min_length: 1)),
+                list_of(
+                  frequency([
+                    {9, string([?a..?z, ?A..?Z, ?0..?9, ?_, ?%, ?=], min_length: 1)},
+                    {1, mapped()}
+                  ])
+                ),
                 &min(&1, 500)
-              ) do
-      url = IO.iodata_to_binary(["#{scheme}://#{host}#{port}", Enum.map(path, &"/#{&1}")])
-      # The longest URL.
-      {:url, binary_part(url, 0, min(byte_size(url), 2_048))}
+              ),
+            query <- frequency([{9, constant("")}, {1, map(mapped(), &"?ip=#{&1}")}]) do
+      # The longest URL, of whole segments, so that no address in it is cut.
+      url =
+        Enum.reduce_while(Enum.map(path, &"/#{&1}") ++ [query], "#{scheme}://#{host}#{port}", fn
+          part, url when byte_size(url) + byte_size(part) <= 2_048 -> {:cont, url <> part}
+          _part, url -> {:halt, url}
+        end)
+
+      {:url, url}
     end
   end
 

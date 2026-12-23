@@ -73,7 +73,7 @@ defmodule Defang.Type.URL do
     with {value, size, tags} <- parse_host.(host) do
       origin = "#{String.downcase(scheme, :ascii)}://#{userinfo}#{value}"
       extra = [tags: tags, host: value]
-      port = port(port)
+      port = origin_port(port)
 
       cond do
         size < byte_size(host) ->
@@ -155,13 +155,18 @@ defmodule Defang.Type.URL do
     end
   end
 
-  # Without leading zeros: :080 is :80. An empty one is left out.
-  defp port(":" <> digits) when digits != "" do
+  # An empty port is left out.
+  defp origin_port(":" <> digits) when digits != "",
+    do: with(number when is_integer(number) <- port(digits), do: ":#{number}")
+
+  defp origin_port(_empty), do: ""
+
+  @doc "The number of a port, written in digits, without its leading zeros: `080` is 80."
+  @spec port(String.t()) :: 1..65_535 | :error
+  def port(digits) do
     case String.to_integer(digits) do
-      number when number in 1..65_535 -> ":#{number}"
+      number when number in 1..65_535 -> number
       _out_of_range -> :error
     end
   end
-
-  defp port(_empty), do: ""
 end

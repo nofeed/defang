@@ -38,14 +38,53 @@ defmodule Defang.Type.FilePath do
   end
 
   @doc """
-  Removes what ends a sentence after a path: dots, and a closing bracket that opens
-  nowhere in it. Halves the backslashes of escaped JSON.
+  `text` with a line break for each byte that is not valid UTF-8 and for each byte of a
+  space other than the plain one, as in U+3000: a path or key ends before them, as before
+  a space that no component follows. Sizes and positions stay as they are.
   """
-  @spec trim(String.t()) :: String.t()
-  def trim(path) do
+  @spec blank(binary()) :: binary()
+  def blank(text) do
+    valid = if String.valid?(text), do: text, else: blank_invalid(text, text, 0, [])
+    # The spaces of Unicode but the plain one, as `[^\S ]` with the `u` flag finds them, in
+    # UTF-8: a byte regex reads a megabyte in a millisecond, and that one in 30.
+    ~r/(?:[\t-\r]|\xC2[\x85\xA0]|\xE1(?:\x9A\x80|\xA0\x8E)|\xE2(?:\x80[\x80-\x8A\xA8\xA9\xAF]|\x81\x9F)|\xE3\x80\x80)++/
+    |> Regex.replace(valid, &String.duplicate("\n", byte_size(&1)))
+  end
+
+  # `rest` is what is left of `text`, and its valid bytes from `from` are not kept yet.
+  defp blank_invalid(text, <<_char::utf8, rest::binary>>, from, kept),
+    do: blank_invalid(text, rest, from, kept)
+
+  defp blank_invalid(text, <<_byte, rest::binary>>, from, kept) do
+    at = byte_size(text) - byte_size(rest) - 1
+    blank_invalid(text, rest, at + 1, [?\n, binary_part(text, from, at - from) | kept])
+  end
+
+  defp blank_invalid(text, "", from, kept),
+    do: IO.iodata_to_binary(Enum.reverse(kept, [binary_part(text, from, byte_size(text) - from)]))
+
+  @doc """
+  Parses with `parser` a path or key that `regex` found, without what ends a sentence after
+  it, until nothing changes: dots, a closing bracket that opens nowhere in it, and a final
+  separator. If what is left is no longer a path or key, as `C:` of `C:\\)`, gives `:error`.
+  """
+  @spec parse(String.t(), binary(), {Regex.t(), (String.t() -> Type.parsed())}) ::
+          Type.parsed() | :error
+  def parse(candidate, before, {regex, parser}) do
+    path = trim(candidate)
+    size = byte_size(path)
+
+    case Regex.run(regex, path, return: :index) do
+      [{0, ^size} | _] -> parser.(path)
+      [{0, size} | _] -> parse(binary_part(path, 0, size), before, {regex, parser})
+      _none -> :error
+    end
+  end
+
+  defp trim(path) do
     trimmed =
       cond do
-        String.ends_with?(path, ".") -> String.slice(path, 0..-2//1)
+        String.ends_with?(path, [".", "/", "\\"]) -> String.slice(path, 0..-2//1)
         String.ends_with?(path, ")") and unbalanced?(path) -> String.slice(path, 0..-2//1)
         true -> path
       end
@@ -74,23 +113,20 @@ defmodule Defang.Type.FilePath do
     unix =
       ~r/(?<![A-Za-z0-9_.~:\/\\%-])(?:~(?:\/[A-Za-z0-9._+@%~-]++)++|(?:\/[A-Za-z0-9._+@%~-]++){2,}+)/
 
-    for {regex, parser} <- [{windows, &windows/2}, {unix, &unix/2}],
+    blanked = blank(text)
+
+    for {regex, parser} <- [{windows, &windows/1}, {unix, &unix/1}],
         found <-
           regex
-          |> Regex.scan(text, return: :index)
+          |> Regex.scan(blanked, return: :index)
           |> List.flatten()
-          |> Type.parse_all(text, parser),
+          |> Type.parse_all(text, &parse(&1, &2, {regex, parser})),
         do: found
   end
 
-  defp windows(candidate, _before) do
-    path = trim(candidate)
-    {:windows_path, unescape(path), byte_size(path), []}
-  end
+  defp windows(path), do: {:windows_path, unescape(path), byte_size(path), []}
 
-  defp unix(candidate, _before) do
-    path = trim(candidate)
-
+  defp unix(path) do
     root? =
       case String.split(path, "/", parts: 3) do
         ["~" | _] -> true

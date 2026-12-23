@@ -4,6 +4,8 @@ defmodule Defang.Type.ArtifactTest do
 
   import Defang.Helpers
 
+  alias Defang.Type.FilePath
+
   defp confidence(text), do: Enum.map(Defang.extract(text), &{&1.value, &1.confidence})
 
   test "file names, with one of the extensions, not inside a dotted name" do
@@ -79,6 +81,49 @@ defmodule Defang.Type.ArtifactTest do
            ]
 
     assert found("HKLM alone") == []
+  end
+
+  test "a Windows path or registry key ends before a byte that is not UTF-8, or a space that is not plain" do
+    assert found("C:\\" <> <<0xFF>> <> "abc x", types: [:windows_path]) == []
+
+    assert found("see C:\\Temp\\" <> <<0xFF, 0xFE>> <> "a.exe x", types: [:windows_path]) == [
+             windows_path: ~S|C:\Temp|
+           ]
+
+    assert found("HKLM\\Software\\a" <> <<0xFF>> <> "b x") == [
+             registry_key: ~S|HKEY_LOCAL_MACHINE\Software\a|
+           ]
+
+    assert found("C:\\\u3000a x") == []
+
+    for space <- ["\u00A0", "\u2000", "\u200A", "\u3000", "\u2028", "\u0085"] do
+      assert found("C:\\Temp\\a#{space}b x") == [windows_path: ~S|C:\Temp\a|], inspect(space)
+      assert found("HKLM\\Run\\a#{space}b x") == [registry_key: ~S|HKEY_LOCAL_MACHINE\Run\a|]
+    end
+
+    assert found("C:\\Temp\\é\\a x") == [windows_path: ~S|C:\Temp\é\a|]
+  end
+
+  test "the spaces that end a path are those of Unicode but the plain one" do
+    text = for cp <- 0..0x10FFFF, cp not in 0xD800..0xDFFF, into: "", do: <<cp::utf8>>
+    spaces = Regex.replace(~r/[^\S ]/u, text, &String.duplicate("\n", byte_size(&1)))
+    assert FilePath.blank(text) == spaces
+  end
+
+  test "a path or key loses a final separator, and is none if only its start is left" do
+    assert found("a /etc/x/. b") == [unix_path: "/etc/x"]
+    assert found("a /etc/x/[.] b") == [unix_path: "/etc/x"]
+    assert found("a /etc/x/ b") == [unix_path: "/etc/x"]
+    assert found(~S|a C:\Temp\ b|) == [windows_path: ~S|C:\Temp|]
+    assert found(~S|a HKLM\Run\ b|) == [registry_key: ~S|HKEY_LOCAL_MACHINE\Run|]
+
+    for text <-
+          [~S|a C:\) b|, ~S|a HKEY_LOCAL_MACHINE\) b|, ~S|a \\server\) b|] ++
+            [~S|a %TEMP%\) b|, ~S|a HKLM:\) b|, "a /etc/. b", "a ~/. b"] do
+      assert found(text) == [], text
+    end
+
+    assert found(~S|a C:\a b\) c|) == [windows_path: ~S|C:\a|]
   end
 
   test "user agents, of high confidence only with a comment" do

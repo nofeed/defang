@@ -294,6 +294,40 @@ defmodule DefangTest do
       end
     end
 
+    test "a URL with a hex-only IPv4-mapped address in its path is not live" do
+      defanged = Defang.defang(:url, "http://evil.com/::ffff:102:304")
+      assert defanged == "hxxp://evil[.]com/[:][:]ffff[:]102[:]304"
+      assert Defang.extract(defanged, refang: false) == []
+      assert Defang.refang(defanged) == "http://evil.com/::ffff:102:304"
+    end
+
+    test "a URL with a hex-only IPv4-mapped address in its query is not live" do
+      defanged = Defang.defang(:url, "http://evil.com/x?ip=::ffff:102:304")
+      assert defanged == "hxxp://evil[.]com/x?ip=[:][:]ffff[:]102[:]304"
+      assert Defang.extract(defanged, refang: false) == []
+    end
+
+    test "a URL with a hex-only IPv4-mapped address as its host is not live" do
+      defanged = Defang.defang(:url, "http://[::ffff:102:304]/a")
+      assert defanged == "hxxp://[[:][:]ffff[:]102[:]304]/a"
+      assert Defang.extract(defanged, refang: false) == []
+      assert Defang.refang(defanged) == "http://[::ffff:102:304]/a"
+    end
+
+    test "a URL gets the form of defang/1, which leaves plain IPv6 addresses alone" do
+      for url <- [
+            "http://evil.com/::ffff:102:304",
+            "http://evil.com/x?ip=::ffff:102:304#::ffff:102:304",
+            "http://[::ffff:102:304]/a",
+            "http://[2001:db8::1]/a",
+            "http://evil.com/2001:db8::1"
+          ] do
+        assert Defang.defang(:url, url) == Defang.defang(url), url
+      end
+
+      assert Defang.defang(:url, "http://[2001:db8::1]/a") == "hxxp://[2001:db8::1]/a"
+    end
+
     test "leaves the other types as they are" do
       for {type, value} <- [
             md5: "d41d8cd98f00b204e9800998ecf8427e",
