@@ -245,6 +245,35 @@ defmodule Defang.NormaliseTest do
     assert Defang.normalise(:ipv6, "::ffff:8.8.8.8") == {:ok, :ipv4, "8.8.8.8", []}
   end
 
+  test "a prefix length may have leading zeros, an address may not" do
+    assert Defang.normalise(:ipv4_cidr, "10.0.0.0/08") ==
+             {:ok, :ipv4_cidr, "10.0.0.0/8", [:private]}
+
+    assert Defang.normalise(:ipv4_cidr, "1.2.3.4/032") == {:ok, :ipv4_cidr, "1.2.3.4/32", []}
+    assert Defang.normalise(:ipv4_cidr, "0.0.0.0/00") == Defang.normalise(:ipv4_cidr, "0.0.0.0/0")
+    assert Defang.normalise("10.0.0.0/08") == {:ok, :ipv4_cidr, "10.0.0.0/8", [:private]}
+
+    assert {:ok, :ipv6_cidr, "2001:db8::/32", _tags} =
+             Defang.normalise(:ipv6_cidr, "2001:db8::/032")
+
+    assert Defang.within?("10.1.2.3", "10.0.0.0/08")
+
+    for value <- [
+          "10.0.0.0/033",
+          "010.0.0.0/8",
+          "10.0.0.00/08",
+          "10.0.0.0/0008",
+          "10.0.0.0/",
+          "10.0.0.0/8/8"
+        ] do
+      assert Defang.normalise(:ipv4_cidr, value) == {:error, :invalid}, value
+      assert Defang.normalise(value) == {:error, :invalid}, value
+    end
+
+    assert Defang.normalise(:ipv4, "10.0.0.1/032") == {:error, :invalid}
+    assert [%{type: :ipv4, value: "10.0.0.0"}] = Defang.extract("10.0.0.0/08")
+  end
+
   test "URLs: http, https and ftp, ports from 1 to 65535 without leading zeros, 2,048 bytes" do
     assert Defang.normalise(:url, "HTTP://evil.com:080/a") ==
              {:ok, :url, "http://evil.com:80/a", []}

@@ -33,6 +33,21 @@ defmodule Defang.Type.IPv4 do
     end
   end
 
+  @doc """
+  Parses an address or network that is all of `value`. As in an IPv6 network, its prefix
+  length may have leading zeros, which are not ambiguous; `IP.parse/1` refuses them in
+  the address.
+  """
+  @spec parse_value(binary()) :: Type.parsed() | :error
+  def parse_value(value) do
+    with true <- Regex.match?(~r/\A[0-9.]++(?:\/[0-9]{1,3})?\z/, value),
+         {type, normal, tags} <- IP.parse(value) do
+      {type, normal, byte_size(value), tags: tags}
+    else
+      _ -> :error
+    end
+  end
+
   # A leading zero means octal to some software and nothing to other.
   defp leading_zero?(address) do
     address

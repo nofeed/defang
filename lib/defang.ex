@@ -41,11 +41,15 @@ defmodule Defang do
   @max_value 4_096
 
   # The parsers of values alone, that `normalise` tries after those of `extract/2`.
-  @alone Map.merge(Map.new(@ip_types, &{&1, Type.IPv6}), %{
-           url: Type.URL,
-           email: Type.Email,
-           domain: Type.Domain
-         })
+  @alone %{
+    ipv4: Type.IPv4,
+    ipv4_cidr: Type.IPv4,
+    ipv6: Type.IPv6,
+    ipv6_cidr: Type.IPv6,
+    url: Type.URL,
+    email: Type.Email,
+    domain: Type.Domain
+  }
 
   @type option ::
           {:types, [Match.type()]}
@@ -204,10 +208,11 @@ defmodule Defang do
   not in the list, such as `dc01.internal`, is tagged `:unknown_tld`, and a final dot is
   left out. So are the host of a URL and the domain of an email address. A URL keeps every
   character but spaces after its host and port, and the local part of an email address can
-  hold any character of an RFC 5322 atom, as feeds give them. A value of more than 4,096
-  bytes is invalid before it is read, as values from feeds can come from anyone. The type
-  changes as in `extract/2`: IPv4-mapped addresses and networks are IPv4, and IPv4 text is
-  not IPv6.
+  hold any character of an RFC 5322 atom, as feeds give them. The prefix length of a
+  network may have leading zeros, which are left out, but an address may not. A value of
+  more than 4,096 bytes is invalid before it is read, as values from feeds can come from
+  anyone. The type changes as in `extract/2`: IPv4-mapped addresses and networks are IPv4,
+  and IPv4 text is not IPv6.
 
       iex> Defang.normalise(:ipv4, "203.0.113.7")
       {:ok, :ipv4, "203.0.113.7", [:documentation]}
@@ -300,7 +305,7 @@ defmodule Defang do
   def normalise(value),
     do:
       Enum.find_value(@order, &known(&1, value)) ||
-        Enum.find_value([:ipv6, :ipv6_cidr, :url, :email, :domain], &alone(&1, value)) ||
+        Enum.find_value([:ipv4_cidr, :ipv6, :ipv6_cidr, :url, :email, :domain], &alone(&1, value)) ||
         {:error, :invalid}
 
   # One match of the type's module that takes all of the value.
@@ -320,9 +325,9 @@ defmodule Defang do
 
   defp known(_type, _value), do: nil
 
-  # What only a value alone can be: an IPv6 address without digits, which in a text is
-  # more likely code, a URL or email address with characters that end one in a text, and a
-  # domain by its form only.
+  # What only a value alone can be: a prefix length with leading zeros, an IPv6 address
+  # without digits, which in a text is more likely code, a URL or email address with
+  # characters that end one in a text, and a domain by its form only.
   defp alone(type, value) when is_map_key(@alone, type) and is_binary(value),
     do: if(clean?(value), do: result(type, @alone[type].parse_value(value)))
 
