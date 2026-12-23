@@ -20,7 +20,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.6.2"}
+    {:defang, "~> 0.6.3"}
   ]
 end
 ```
@@ -59,6 +59,7 @@ Defang.defang(:domain, "evil.zz")       #=> "evil[.]zz", for one stored value
 Defang.normalise(:email, "Evil@Example.com")  #=> {:ok, :email, "evil@example.com", []}
 Defang.normalise("::ffff:10.0.0.1")           #=> {:ok, :ipv4, "10.0.0.1", [:private]}
 Defang.normalise(:domain, "evil.zz")          #=> {:ok, :domain, "evil.zz", [:unknown_tld]}
+Defang.normalise_endpoint("1.2.3.4:080")      #=> {:ok, :ipv4, "1.2.3.4", [], 80}, as in ip:port feeds
 Defang.within?("10.1.2.3", "10.0.0.0/8")      #=> true
 ```
 
@@ -267,8 +268,9 @@ caller decides.
   spaces only if another follows it, as in `C:\Program Files (x86)\x.exe`: a space after the last
   one ends the path, and so does a space before a hive or a variable, so that
   `HKCU\Software\Run and HKLM\Software\Run` are two keys. The backslashes of escaped JSON,
-  `C:\\Temp`, are halved in `value`. A final dot and an unbalanced closing bracket are not part
-  of it. Their confidence is `:high`: drives, shares and these variables do not occur in prose.
+  `C:\\Temp`, are halved in `value`. A final dot, an unbalanced closing bracket and a final
+  separator are not part of it, nor of a Unix path or a registry key, and a byte that is not UTF-8
+  or a space other than the plain one ends it. Their confidence is `:high`: drives, shares and these variables do not occur in prose.
 - **Unix paths** start with `/` and have two components at least, as in `/etc/passwd`, or start
   with `~/`. They are not found after a letter, a digit or `:`, so a URL path is not one. Their
   confidence is `:high` if the first directory is a usual one, such as `etc`, `tmp`, `usr`, `home`

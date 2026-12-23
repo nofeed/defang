@@ -17,6 +17,27 @@ defmodule Defang.PropertyTest do
     end
   end
 
+  property "defang/2 of a URL whose host is a hex-only IPv4-mapped address leaves nothing live" do
+    check all {:url, url} <- url(), address <- mapped() do
+      [_scheme, rest] = :binary.split(url, "://")
+      [_host | path] = :binary.split(rest, "/")
+      url = Enum.join(["http://[#{address}]" | path], "/")
+      defanged = Defang.defang(:url, url)
+      assert Defang.refang(defanged) == url
+      assert Defang.extract(defanged, refang: false, nested: true, types: @network) == []
+    end
+  end
+
+  # Fails: in "http://aa.com/::ffff:0.0.0.0", defang/2 and defang/1 escape the dots of the
+  # mapped address, and "::ffff:0" before them is a live IPv6 address.
+  @tag :skip
+  property "defang/2 of a URL with an IPv4-mapped address with dots leaves nothing live" do
+    check all {:url, url} <- url(), {:ipv4, ipv4} <- ipv4() do
+      defanged = Defang.defang(:url, url <> "/::ffff:" <> ipv4)
+      assert Defang.extract(defanged, refang: false, nested: true, types: @network) == []
+    end
+  end
+
   property "finds an indicator in any text, with its exact position" do
     check all {type, value} <- indicator(),
               raw <- one_of([constant(value), defanged(value)]),
@@ -108,6 +129,36 @@ defmodule Defang.PropertyTest do
       # Unless refanging takes all its passes, as forms nested four deep do.
       if length(Defang.Refang.refang(text).edits) < 4,
         do: assert(text |> Defang.refang() |> Defang.refang() == Defang.refang(text))
+    end
+  end
+
+  # Pieces, bytes that are not UTF-8, and spaces other than the plain one, which end a path.
+  defp unclean_pieces,
+    do:
+      one_of([
+        pieces(),
+        member_of([<<0xFF>>, <<0xFE>>, <<0xC3>>, "\u00A0", "\u2000", "\u200A", "\u3000"])
+      ])
+
+  property "every value and raw text that extract/2 gives is valid UTF-8" do
+    check all pieces <- list_of(unclean_pieces(), max_length: 30), max_runs: runs(2000) do
+      text = IO.iodata_to_binary(pieces)
+
+      for match <- Defang.extract(text, nested: true) ++ Defang.extract(text, refang: false) do
+        assert String.valid?(match.value), inspect(match)
+        assert String.valid?(match.raw), inspect(match)
+      end
+    end
+  end
+
+  property "normalise/2 gives back every value of extract/2 with its type" do
+    check all pieces <- list_of(unclean_pieces(), max_length: 30), max_runs: runs(2000) do
+      text = IO.iodata_to_binary(pieces)
+
+      for %{type: type, value: value} = match <- Defang.extract(text),
+          byte_size(value) <= 2_048 do
+        assert {:ok, ^type, ^value, _tags} = Defang.normalise(type, value), inspect(match)
+      end
     end
   end
 

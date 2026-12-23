@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-23
+
+### Added
+
+- `Defang.normalise_endpoint/1` reads an address with a port, as feeds give them:
+  `1.2.3.4:80` and `[2001:db8::1]:443` give `{:ok, type, address, tags, port}`. The address is
+  read as `normalise/2` reads it, and the port is 1 to 65,535, without its leading zeros.
+
+### Fixed
+
+- A Windows path or registry key ends before a byte that is not valid UTF-8, and before a
+  space other than the plain one, such as U+3000: `extract/2` gave values that were not UTF-8.
+- A path or registry key loses a final separator, as in `/etc/x/.`, which gives `/etc/x`, and
+  is not found if only its drive, share, variable or hive is left, as in `C:\)`. `normalise/2`
+  now gives back every value that `extract/2` gives, with its type.
+- `defang(:url, value)` puts in brackets the colons of an IPv4-mapped address written in
+  hexadecimal, anywhere in the URL, as `defang/1` does: `::ffff:102:304` was left live.
+
+### CI
+
+- The job with stix 0.3.0 runs the whole suite. The requirement stays `~> 0.3`, and both
+  ends of it are tested: 0.3.0, and the newest, 0.5.4, now in the lock. `Defang.Stix` gives the
+  same results on 0.5.3 and 0.5.4.
+
 ## [0.6.2] - 2026-12-23
 
 ### Changed
@@ -299,7 +323,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/nofeed/defang/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/nofeed/defang/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/nofeed/defang/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/nofeed/defang/compare/v0.5.1...v0.6.0

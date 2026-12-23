@@ -308,6 +308,37 @@ defmodule Defang do
         Enum.find_value([:ipv4_cidr, :ipv6, :ipv6_cidr, :url, :email, :domain], &alone(&1, value)) ||
         {:error, :invalid}
 
+  @doc """
+  Normalises an address with a port, as feeds give them: `1.2.3.4:80`, or
+  `[2001:db8::1]:443` for IPv6, where the brackets tell the port from the address. The
+  address is read as `normalise/2` reads it, with the same tags, so an IPv4-mapped
+  address is IPv4. The port is 1 to 65,535, in digits, and its leading zeros are left
+  out, as in URLs. Domains and networks are invalid, and nothing is refanged.
+
+      iex> Defang.normalise_endpoint("1.2.3.4:80")
+      {:ok, :ipv4, "1.2.3.4", [], 80}
+      iex> Defang.normalise_endpoint("10.0.0.1:0443")
+      {:ok, :ipv4, "10.0.0.1", [:private], 443}
+      iex> Defang.normalise_endpoint("[2001:DB8::1]:443")
+      {:ok, :ipv6, "2001:db8::1", [:documentation], 443}
+      iex> Defang.normalise_endpoint("[::ffff:1.2.3.4]:80")
+      {:ok, :ipv4, "1.2.3.4", [], 80}
+  """
+  @spec normalise_endpoint(binary()) ::
+          {:ok, :ipv4 | :ipv6, String.t(), [Match.tag()], 1..65_535} | {:error, :invalid}
+  def normalise_endpoint(value) when is_binary(value) do
+    with true <- clean?(value),
+         [_, ipv6, ipv4, digits] <-
+           Regex.run(~r/\A(?:\[([^\]]++)\]|([^:\[\]]++)):([0-9]++)\z/, value),
+         {:ok, type, address, tags} <-
+           if(ipv4 == "", do: normalise(:ipv6, ipv6), else: normalise(:ipv4, ipv4)),
+         port when is_integer(port) <- Type.URL.port(digits) do
+      {:ok, type, address, tags, port}
+    else
+      _invalid -> {:error, :invalid}
+    end
+  end
+
   # One match of the type's module that takes all of the value.
   defp known(type, value) when type in @types and is_binary(value) do
     size = byte_size(value)
@@ -479,7 +510,7 @@ defmodule Defang do
     do: value |> refang() |> String.replace([".", ":"], &"[#{&1}]")
 
   def defang(type, value) when type in @network_types and is_binary(value),
-    do: value |> refang() |> String.replace([".", "@"], &"[#{&1}]") |> hxxp()
+    do: value |> refang() |> String.replace([".", "@"], &"[#{&1}]") |> settle()
 
   def defang(type, value) when type in @artifact_types and is_binary(value), do: defang(value)
   def defang(type, value) when type in @types and is_binary(value), do: value

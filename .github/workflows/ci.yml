@@ -37,7 +37,7 @@ jobs:
             run: >-
               devenv shell -- bash -euc 'sed -i "s/{:stix, \"~> 0.3\"/{:stix, \"0.3.0\"/" mix.exs &&
               grep -q "{:stix, \"0.3.0\"" mix.exs && mix deps.unlock stix && mix deps.get &&
-              mix test test/defang/stix_test.exs --warnings-as-errors'
+              MIX_ENV=test mix test --warnings-as-errors'
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v5

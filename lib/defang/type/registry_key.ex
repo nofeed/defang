@@ -20,14 +20,17 @@ defmodule Defang.Type.RegistryKey do
   # at least one key. The value has the full name of the hive, in upper case.
   @impl true
   def matches(text) do
-    ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))#{FilePath.hive()}:?#{FilePath.components()}/
-    |> Regex.scan(text, return: :index)
+    regex = ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))#{FilePath.hive()}:?#{FilePath.components()}/
+
+    parser = {regex, &key/1}
+
+    regex
+    |> Regex.scan(FilePath.blank(text), return: :index)
     |> List.flatten()
-    |> Type.parse_all(text, &parse/2)
+    |> Type.parse_all(text, &FilePath.parse(&1, &2, parser))
   end
 
-  defp parse(candidate, _before) do
-    key = FilePath.trim(candidate)
+  defp key(key) do
     [hive, rest] = :binary.split(FilePath.unescape(key), "\\")
     hive = hive |> String.trim_trailing(":") |> String.upcase(:ascii)
     {:registry_key, "#{Map.get(@hives, hive, hive)}\\#{rest}", byte_size(key), []}

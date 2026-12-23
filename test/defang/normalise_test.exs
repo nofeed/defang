@@ -26,13 +26,13 @@ defmodule Defang.NormaliseTest do
     end
   end
 
+  # Pieces of values, valid and not.
+  @pieces ~w<[ ] ( ) . : / @ , % - _ \\ [.] evil.com 1.2.3.4 fe80::1 ::ffff:102:304 /24 /8 a com
+             zz xn--p1ai http:// HKLM C: Mozilla/5.0 (X11) AS1 T1059 0015.5d01.ca05 é 🚨> ++
+            [" ", "\t", "\n", "\u0000", "\u200B", <<0xFF>>]
+
   property "never raises, and a value it gives is valid again" do
-    pieces =
-      member_of(
-        ~w<[ ] ( ) . : / @ , % - _ \\ [.] evil.com 1.2.3.4 fe80::1 ::ffff:102:304 /24 /8 a com
-           zz xn--p1ai http:// HKLM C: Mozilla/5.0 (X11) AS1 T1059 0015.5d01.ca05 é 🚨> ++
-          [" ", "\t", "\n", "\u0000", "\u200B", <<0xFF>>]
-      )
+    pieces = member_of(@pieces)
 
     check all value <- map(list_of(pieces, max_length: 8), &Enum.join/1),
               type <- member_of(@types),
@@ -46,6 +46,89 @@ defmodule Defang.NormaliseTest do
           {:error, :invalid} ->
             :ok
         end
+      end
+    end
+  end
+
+  describe "normalise_endpoint/1" do
+    test "an IPv4 address and a port" do
+      assert Defang.normalise_endpoint("1.2.3.4:80") == {:ok, :ipv4, "1.2.3.4", [], 80}
+    end
+
+    test "leading zeros of the port are left out" do
+      assert Defang.normalise_endpoint("10.0.0.1:0443") ==
+               {:ok, :ipv4, "10.0.0.1", [:private], 443}
+    end
+
+    test "an IPv6 address in brackets, with the tags of normalise/2" do
+      {:ok, :ipv6, "2001:db8::1", tags} = Defang.normalise(:ipv6, "2001:DB8::1")
+
+      assert Defang.normalise_endpoint("[2001:DB8::1]:443") ==
+               {:ok, :ipv6, "2001:db8::1", tags, 443}
+    end
+
+    test "an IPv4-mapped address is IPv4" do
+      assert Defang.normalise_endpoint("[::ffff:1.2.3.4]:80") == {:ok, :ipv4, "1.2.3.4", [], 80}
+    end
+
+    test "an IPv6 address without brackets is invalid" do
+      assert Defang.normalise_endpoint("2001:db8::1:443") == {:error, :invalid}
+    end
+
+    test "no port, a port out of range, text after it, a domain or a network is invalid" do
+      for value <-
+            ["1.2.3.4", "1.2.3.4:", "1.2.3.4:0", "1.2.3.4:65536", "1.2.3.4:80 "] ++
+              ["evil.com:80", "1.2.3.0/24:80"] do
+        assert Defang.normalise_endpoint(value) == {:error, :invalid}, value
+      end
+    end
+
+    test "the address is read as normalise/2 reads it, and nothing is refanged" do
+      for value <-
+            ["01.2.3.4:80", "[1.2.3.4]:80", "1[.]2.3.4:80", "[2001:db8::1:443"] ++
+              ["1.2.3.4:+80", "1.2.3.4:8 0", "1.2.3.4:80\n", ":80", "[]:80"] do
+        assert Defang.normalise_endpoint(value) == {:error, :invalid}, value
+      end
+    end
+
+    test "a value of more than 4,096 bytes is invalid" do
+      port = String.duplicate("0", 4_097 - byte_size("1.2.3.4:80")) <> "80"
+      assert Defang.normalise_endpoint("1.2.3.4:" <> port) == {:error, :invalid}
+
+      assert Defang.normalise_endpoint("1.2.3.4:" <> binary_part(port, 1, byte_size(port) - 1)) ==
+               {:ok, :ipv4, "1.2.3.4", [], 80}
+    end
+
+    property "agrees with normalise/2, for every port from 1 to 65,535" do
+      check all {type, address} <-
+                  one_of([ipv4(), ipv6(), map(ipv4(), &{:ipv6, "::ffff:" <> elem(&1, 1)})]),
+                port <- integer(1..65_535),
+                zeros <- string([?0], max_length: 3) do
+        written = if type == :ipv4, do: address, else: "[#{address}]"
+        {:ok, found, normal, tags} = Defang.normalise(type, address)
+
+        assert Defang.normalise_endpoint("#{written}:#{zeros}#{port}") ==
+                 {:ok, found, normal, tags, port}
+
+        for bad <- ["0", "#{65_536 + port}", "", "#{port} ", "#{port}/", "#{port}a"],
+            do: assert(Defang.normalise_endpoint("#{written}:#{bad}") == {:error, :invalid}, bad)
+
+        if type == :ipv6,
+          do: assert(Defang.normalise_endpoint("#{address}:#{port}") == {:error, :invalid})
+      end
+    end
+
+    property "never raises" do
+      pieces = member_of(@pieces ++ ~w<[ ] 0 1 8 9 443 65535 :80 [::1] [2001:db8::1]>)
+
+      check all value <-
+                  one_of([
+                    map(list_of(pieces, max_length: 12), &Enum.join/1),
+                    binary(max_length: 4_200)
+                  ]),
+                max_runs: runs(2000) do
+        assert match?({:ok, _, _, _, _}, Defang.normalise_endpoint(value)) or
+                 Defang.normalise_endpoint(value) == {:error, :invalid}
       end
     end
   end
