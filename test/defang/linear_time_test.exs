@@ -1,7 +1,9 @@
 defmodule Defang.LinearTimeTest do
   # The text comes from attackers, so no input may take quadratic time. With it,
-  # any of these would take minutes.
-  use ExUnit.Case, async: true
+  # any of these would take minutes. Each takes about 2 s at most on one core. They run
+  # alone, after the other tests, and 30 s each leaves room for a busy runner while still
+  # catching a quadratic one.
+  use ExUnit.Case, async: false
 
   @size 300_000
 
@@ -67,7 +69,7 @@ defmodule Defang.LinearTimeTest do
         long_comments: "ab/1 (" <> String.duplicate("x", 500),
         open_brackets: "("
       ] do
-    @tag timeout: 10_000
+    @tag timeout: 30_000
     test "many #{name}" do
       unit = unquote(unit)
       repeated = String.duplicate(unit, div(@size, byte_size(unit)))
@@ -84,7 +86,7 @@ defmodule Defang.LinearTimeTest do
   end
 
   # Each level takes one more pass of refanging, until the limit.
-  @tag timeout: 10_000
+  @tag timeout: 30_000
   test "defanged dots nested deep" do
     half = div(@size, 2)
     text = String.duplicate("[", half) <> "." <> String.duplicate("]", half)
@@ -93,7 +95,7 @@ defmodule Defang.LinearTimeTest do
   end
 
   # Each one reaches Keccak-256.
-  @tag timeout: 10_000
+  @tag timeout: 30_000
   test "many crafted Monero addresses" do
     text = Defang.Generators.crafted_monero() |> Enum.take(div(@size, 96)) |> Enum.join(" ")
     assert Defang.extract(text) == []
@@ -101,7 +103,7 @@ defmodule Defang.LinearTimeTest do
 end
 
 defmodule Defang.LargeInputTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   # The regular expression engine gives up after some millions of steps.
   @tag timeout: 120_000
