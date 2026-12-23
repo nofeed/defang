@@ -38,7 +38,7 @@ defmodule Defang.Type.IPv6 do
   @spec parse_value(binary()) :: Type.parsed() | :error
   def parse_value(value) do
     with false <- eui64?(value),
-         true <- Regex.match?(~r/\A[0-9a-f:.]++(?:\/[0-9]{1,3})?\z/i, value),
+         true <- Regex.match?(~r/\A[0-9a-f.]*+:[0-9a-f:.]*+(?:\/[0-9]{1,3})?\z/i, value),
          {type, normal, tags} <- IP.parse(value) do
       {type, normal, byte_size(value), tags: tags}
     else

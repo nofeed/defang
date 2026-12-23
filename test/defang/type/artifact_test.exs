@@ -106,6 +106,19 @@ defmodule Defang.Type.ArtifactTest do
     assert length(found(String.duplicate("#{second} ", 1000))) == 1000
   end
 
+  test "a comment of a user agent holds printable ASCII: no tabs, line breaks or other spaces" do
+    for comment <- [
+          "(X11;\tLinux)",
+          "(X11;\nLinux)",
+          "(X11;\u00A0Linux)",
+          "(\u200D)",
+          "(é)",
+          <<"(", 0xFF, ")">>
+        ] do
+      assert found("Mozilla/5.0 " <> comment) == [user_agent: "Mozilla/5.0"], inspect(comment)
+    end
+  end
+
   test "protocols and ports are not user agents" do
     for text <- ["GET / HTTP/1.1", "open TCP/443 and UDP/53", "ICMP/8", "TLS/1.3"],
         do: assert(found(text) == [], text)

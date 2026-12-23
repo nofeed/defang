@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-23
+
+### Fixed
+
+- `Defang.normalise/2` and `normalise/1` read values as feeds give them:
+  - the host of a URL and the domain of an email address are read by form, as domains are:
+    `http://dc01.internal/a` and `bob@evil.zz` are valid, tagged `:unknown_tld`;
+  - a domain, the host of a URL and the domain of an email address can end with the dot of
+    the root: `a-b.org.` gives `a-b.org`, and `http://evil.com./a` gives `http://evil.com/a`;
+  - a URL keeps every character after its host and port but spaces: `http://a.com/x|y`,
+    `http://a.com/!`, `http://evil.com/a)`, `http://evil.com/a.`. At most 2,048 bytes, as
+    before;
+  - the local part of an email address can hold every character of an RFC 5322 atom:
+    `a=b@evil.com`.
+
+  `extract/2` doesn't change: in a text, those characters still end a URL or an address.
+- `Defang.normalise/2` and `normalise/1` refuse a value of more than 4,096 bytes before they read
+  it. A 1 MB value of networks took seconds; values from feeds can come from anyone. `within?/2`
+  goes through `normalise`, so such a first argument gives `false`, and a second one raises.
+- The comment of a user agent holds printable ASCII only, as user agents do. `extract/2` found
+  `Mozilla/5.0 (X11;\tLinux)` whole, with a tab that `normalise` refuses; it now finds
+  `Mozilla/5.0`. A comment with a line break, another space, a format character or a byte
+  outside ASCII ends the user agent the same way.
+- `Defang.normalise(:ipv6, "8.8.8.8")` and `normalise(:ipv6_cidr, "8.8.8.0/24")` gave IPv4.
+  They are invalid: IPv4 text is not IPv6. Mapped addresses are IPv4, as before.
+
 ## [0.6.0] - 2026-12-23
 
 ### Behaviour changes
@@ -256,7 +282,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/nofeed/defang/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/nofeed/defang/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/nofeed/defang/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/nofeed/defang/compare/v0.4.1...v0.5.0

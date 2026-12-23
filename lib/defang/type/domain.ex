@@ -62,17 +62,18 @@ defmodule Defang.Type.Domain do
   @doc """
   Parses a whole name by its form only, under any top-level domain of letters or punycode,
   as feeds give names of private networks and of new TLDs. A TLD that is not in the list is
-  tagged `:unknown_tld`.
+  tagged `:unknown_tld`. A final dot, of the root, is left out.
   """
-  @spec parse_form(binary()) :: Type.parsed() | :error
-  def parse_form(name) do
+  @spec parse_value(binary()) :: Type.parsed() | :error
+  def parse_value(value) do
+    name = String.replace_suffix(value, ".", "")
     labels = :binary.split(name, ".", [:global])
     tld = labels |> List.last() |> String.downcase(:ascii)
 
     if Regex.match?(~r/\A#{source()}\z/, name) and byte_size(name) <= @max_name and
          Enum.all?(labels, &(byte_size(&1) <= @max_label)) and TLD.form?(tld),
        do:
-         {:domain, String.downcase(name, :ascii), byte_size(name),
+         {:domain, String.downcase(name, :ascii), byte_size(value),
           tags: if(TLD.valid?(tld) or tld == "onion", do: [], else: [:unknown_tld])},
        else: :error
   end

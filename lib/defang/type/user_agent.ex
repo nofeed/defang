@@ -12,11 +12,14 @@ defmodule Defang.Type.UserAgent do
 
   # Products with versions, such as Chrome/120.0.0.0, and comments in brackets, one space
   # apart. A name can come before a product: Mobile Safari/604.1. A comment is not
-  # nested and closes, or the user agent ends before it. Mozilla starts another one.
+  # nested and closes, or the user agent ends before it. Mozilla starts another one. It
+  # holds printable ASCII, as user agents do: no tabs, line breaks or other spaces.
   @impl true
   def matches(text) do
     product = "[A-Za-z][A-Za-z0-9_-]{1,63}+\\/[0-9][A-Za-z0-9._+-]{0,63}+"
-    item = "(?>\\([^()\\r\\n]{1,511}+\\)|(?:[A-Z][a-z]{1,31}+ )?(?!Mozilla\\/)#{product})"
+
+    item =
+      "(?>\\([\\x20-\\x27\\x2a-\\x7e]{1,511}+\\)|(?:[A-Z][a-z]{1,31}+ )?(?!Mozilla\\/)#{product})"
 
     ~r/(?<![A-Za-z0-9_.\/\\-])#{product}(?: #{item})*+(?![A-Za-z0-9_])/
     |> Regex.scan(text, return: :index)
