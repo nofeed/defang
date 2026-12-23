@@ -20,7 +20,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.6.1"}
+    {:defang, "~> 0.6.2"}
   ]
 end
 ```
@@ -77,7 +77,8 @@ left out. So are the host of a URL and the domain of an email address: `http://e
 `bob@dc01.internal.`. Values are kept as feeds give them: a URL keeps every character after its
 host and port but spaces (`http://a.com/x|y`, `http://a.com/a)`), and the local part of an email
 address any character of an RFC 5322 atom (`a=b@evil.com`). In a text, those characters end a URL
-or an address, and `extract/2` finds them as before. A value of more than 4,096 bytes is invalid
+or an address, and `extract/2` finds them as before. The prefix length of a network may have
+leading zeros, which are left out: `10.0.0.0/08` gives `10.0.0.0/8`. An address may not. A value of more than 4,096 bytes is invalid
 before it is read.
 
 `normalise/1` finds the type, trying in order an IPv4 and an IPv6 address, an IPv4 and an IPv6

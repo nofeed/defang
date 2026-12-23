@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-23
+
+### Fixed
+
+- `Defang.normalise/2` and `normalise/1` take leading zeros in the prefix length of an IPv4
+  network, as they do for IPv6, and leave them out: `10.0.0.0/08` gives `10.0.0.0/8`, and
+  `1.2.3.4/032` gives `1.2.3.4/32`. The prefix has at most three digits and is within 0–32.
+  Leading zeros in the address are still invalid. `extract/2` doesn't change.
+
 ## [0.6.1] - 2026-12-23
 
 ### Fixed
@@ -282,7 +291,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/nofeed/defang/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/nofeed/defang/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/nofeed/defang/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/nofeed/defang/compare/v0.5.0...v0.5.1
