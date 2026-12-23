@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [0.6.2] - 2026-12-23
 
+### Changed
+
+- The lock has stix 0.5.3, the newest, instead of 0.4.0, so the CI job that runs every check,
+  Dialyzer and the docs included, runs on it. `Defang.Stix` gives the same observables,
+  patterns, vulnerabilities, references and `Stix.Error` reasons on 0.4.0 and 0.5.3. The
+  requirement stays `~> 0.3`: CI also tests stix 0.3.0, the oldest it allows, and the newest
+  it allows.
+
 ### Fixed
 
 - `Defang.normalise/2` and `normalise/1` take leading zeros in the prefix length of an IPv4
