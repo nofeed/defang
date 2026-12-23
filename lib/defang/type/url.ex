@@ -4,7 +4,7 @@ defmodule Defang.Type.URL do
 
   import Defang.Chars, only: [is_alnum: 1]
 
-  alias Defang.{Chars, IP}
+  alias Defang.{Chars, IP, Type}
   alias Defang.Type.{Domain, IPv4}
 
   # Longer URLs are rare, and many tools refuse them. The host of one is still a domain or
@@ -14,6 +14,28 @@ defmodule Defang.Type.URL do
   @impl true
   def types, do: [:url]
 
+  @doc """
+  Parses a URL that is all of `value`, as feeds give URLs as they were seen. The host is a
+  domain by its form only, as `Defang.Type.Domain.parse_value/1` reads one. After the host
+  and port, the URL can hold any character but spaces. In a text, quotes, pipes and
+  brackets end a URL, and a final dot or bracket ends a sentence.
+  """
+  @spec parse_value(binary()) :: Type.parsed() | :error
+  def parse_value(value) do
+    with [{0, {:url, url, size, extra}} | _] <- scan(value, &parse_form/1),
+         nil <- extra[:confidence],
+         rest = binary_part(value, size, byte_size(value) - size),
+         # The rest is a path: it does not go on with the host or port.
+         true <-
+           rest == "" or String.starts_with?(rest, ["/", "?", "#"]) or
+             Regex.match?(~r/\A[^:]++:\/\/[^\/?#]*+[\/?#]/, url),
+         true <- not String.contains?(rest, " ") and byte_size(url <> rest) <= @max_size do
+      {:url, url <> rest, byte_size(value), extra}
+    else
+      _ -> :error
+    end
+  end
+
   # What comes before the last at sign is the userinfo, as in browsers. The groups
   # are the scheme, the userinfo, the host and the port, which can be empty. A port is
   # not the start of an IPv4 address, as in "http://evil.com:1.2.3.4".
@@ -22,12 +44,15 @@ defmodule Defang.Type.URL do
   # and the runtime may walk the whole stack for the stack trace. A frame there for
   # every URL would make the time quadratic.
   @impl true
-  def matches(text) do
+  def matches(text), do: scan(text, &parse_host/1)
+
+  # With `parse_host` to read the host.
+  defp scan(text, parse_host) do
     ~r/(?<![A-Za-z0-9_])(https?|ftp):\/\/((?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+)(\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)((?>:[0-9]++(?!\.[0-9])|:(?=[\/?#])|))(?!%[0-9A-F]{2})/i
     |> Regex.scan(text, return: :index)
     |> Enum.reduce({[], 0}, fn [{start, _length} | _] = spans, {found, previous_end} ->
       # URLs inside the previous one are skipped, also inside one that is too long.
-      with true <- start >= previous_end, {parsed, size} <- parse(spans, text) do
+      with true <- start >= previous_end, {parsed, size} <- parse(spans, text, parse_host) do
         {[{start, parsed} | found], start + size}
       else
         _ -> {found, previous_end}
@@ -40,12 +65,12 @@ defmodule Defang.Type.URL do
 
   # The URL, and the size of the text to skip. A host can be only the start of the
   # labels, and then the URL ends there: "http://evil.com.Then/x".
-  defp parse([{start, length} | groups], text) do
+  defp parse([{start, length} | groups], text, parse_host) do
     [scheme, userinfo, host, port] = for {at, size} <- groups, do: binary_part(text, at, size)
     # The final dot of a fully qualified name.
     host = String.replace_suffix(host, ".", "")
 
-    with {value, size, tags} <- parse_host(host) do
+    with {value, size, tags} <- parse_host.(host) do
       origin = "#{String.downcase(scheme, :ascii)}://#{userinfo}#{value}"
       extra = [tags: tags, host: value]
       port = port(port)
@@ -120,6 +145,13 @@ defmodule Defang.Type.URL do
       :error ->
         with [{0, {:ipv4, value, size, extra}} | _] <- IPv4.matches(host),
              do: {value, size, extra[:tags]}
+    end
+  end
+
+  defp parse_form(host) do
+    case Domain.parse_value(host) do
+      {:domain, value, size, extra} -> {value, size, extra[:tags]}
+      :error -> parse_host(host)
     end
   end
 

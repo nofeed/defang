@@ -36,6 +36,17 @@ defmodule Defang do
 
   @ip_types [:ipv4, :ipv4_cidr, :ipv6, :ipv6_cidr]
 
+  # The longest value that `normalise` reads. Values come from feeds, and so from anyone;
+  # no indicator is this long.
+  @max_value 4_096
+
+  # The parsers of values alone, that `normalise` tries after those of `extract/2`.
+  @alone Map.merge(Map.new(@ip_types, &{&1, Type.IPv6}), %{
+           url: Type.URL,
+           email: Type.Email,
+           domain: Type.Domain
+         })
+
   @type option ::
           {:types, [Match.type()]}
           | {:refang, boolean()}
@@ -190,8 +201,13 @@ defmodule Defang do
   paths, registry keys and ASNs, one at a time and inside. There is no context: a hash
   without a label is a hash, an IPv6 address needs no digit, and nothing is tagged
   `:ambiguous`. A domain is checked by its form only: one under a top-level domain that is
-  not in the list, such as `dc01.internal`, is tagged `:unknown_tld`. The type changes as
-  in `extract/2`: IPv4-mapped addresses and networks are IPv4.
+  not in the list, such as `dc01.internal`, is tagged `:unknown_tld`, and a final dot is
+  left out. So are the host of a URL and the domain of an email address. A URL keeps every
+  character but spaces after its host and port, and the local part of an email address can
+  hold any character of an RFC 5322 atom, as feeds give them. A value of more than 4,096
+  bytes is invalid before it is read, as values from feeds can come from anyone. The type
+  changes as in `extract/2`: IPv4-mapped addresses and networks are IPv4, and IPv4 text is
+  not IPv6.
 
       iex> Defang.normalise(:ipv4, "203.0.113.7")
       {:ok, :ipv4, "203.0.113.7", [:documentation]}
@@ -213,8 +229,12 @@ defmodule Defang do
       {:error, :invalid}
       iex> Defang.normalise(:url, "HTTP://Evil.com/A")
       {:ok, :url, "http://evil.com/A", []}
+      iex> Defang.normalise(:url, "http://evil.com/a|b")
+      {:ok, :url, "http://evil.com/a|b", []}
       iex> Defang.normalise(:email, "Evil@Example.com")
       {:ok, :email, "evil@example.com", []}
+      iex> Defang.normalise(:email, "a=b@evil.com")
+      {:ok, :email, "a=b@evil.com", []}
       iex> Defang.normalise(:md5, "D41D8CD98F00B204E9800998ECF8427E")
       {:ok, :md5, "d41d8cd98f00b204e9800998ecf8427e", []}
       iex> Defang.normalise(:sha1, "da39a3ee5e6b4b0d3255bfef95601890afd80709")
@@ -280,7 +300,8 @@ defmodule Defang do
   def normalise(value),
     do:
       Enum.find_value(@order, &known(&1, value)) ||
-        Enum.find_value([:ipv6, :ipv6_cidr, :domain], &alone(&1, value)) || {:error, :invalid}
+        Enum.find_value([:ipv6, :ipv6_cidr, :url, :email, :domain], &alone(&1, value)) ||
+        {:error, :invalid}
 
   # One match of the type's module that takes all of the value.
   defp known(type, value) when type in @types and is_binary(value) do
@@ -300,12 +321,10 @@ defmodule Defang do
   defp known(_type, _value), do: nil
 
   # What only a value alone can be: an IPv6 address without digits, which in a text is
-  # more likely code, and a domain under a top-level domain that is not in the list yet.
-  defp alone(type, value) when type in @ip_types and is_binary(value),
-    do: if(clean?(value), do: result(type, Type.IPv6.parse_value(value)))
-
-  defp alone(:domain, value) when is_binary(value),
-    do: if(clean?(value), do: result(:domain, Type.Domain.parse_form(value)))
+  # more likely code, a URL or email address with characters that end one in a text, and a
+  # domain by its form only.
+  defp alone(type, value) when is_map_key(@alone, type) and is_binary(value),
+    do: if(clean?(value), do: result(type, @alone[type].parse_value(value)))
 
   defp alone(_type, _value), do: nil
 
@@ -319,7 +338,9 @@ defmodule Defang do
   # No control or format characters, and no whitespace but the plain space, which only the
   # parsers of user agents, Windows paths, registry keys and ASNs take, one at a time and inside.
   defp clean?(value),
-    do: String.valid?(value) and not Regex.match?(~r/[^\S ]|\p{C}/u, value)
+    do:
+      byte_size(value) <= @max_value and String.valid?(value) and
+        not Regex.match?(~r/[^\S ]|\p{C}/u, value)
 
   @doc """
   Whether an address, or a network, lies in a network: all its addresses are in it. An

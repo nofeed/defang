@@ -58,9 +58,7 @@ defmodule Defang.NormaliseTest do
 
   test "all of the value is one indicator of the type" do
     for {type, value} <- [
-          domain: "evil.com.",
           domain: "evil.com/",
-          url: "http://evil.com/a.",
           ipv4: "1.2.3.4/24",
           ipv4_cidr: "1.2.3.4",
           ipv4: "01.2.3.4",
@@ -129,6 +127,124 @@ defmodule Defang.NormaliseTest do
     end
   end
 
+  test "a URL alone keeps after its host any character but spaces, which in a text end it" do
+    for value <- [
+          "http://a.com/!",
+          "http://1.2.3.4/x|y",
+          "http://a.com/a^b",
+          "http://a.com/a{b}",
+          ~S(http://a.com/a"b),
+          "http://a.com/a<b>",
+          "http://a.com/a`b",
+          ~S(http://evil.com/a,"b"),
+          "http://a.com?|",
+          "http://u@a.com/^",
+          "http://evil.com/a.",
+          "http://evil.com/a)",
+          "http://1.2.3.4/a)"
+        ] do
+      assert Defang.normalise(:url, value) == {:ok, :url, value, []}, value
+      assert Defang.normalise(value) == {:ok, :url, value, []}, value
+    end
+
+    assert Defang.normalise(:url, "HTTP://A.com:080/x|Y") ==
+             {:ok, :url, "http://a.com:80/x|Y", []}
+
+    # Not in the host or port, not with spaces, and not after a host that is cut.
+    for value <- [
+          "http://a.com|b/x",
+          "http://a.com:99999/x|",
+          "http://a.com/a b|",
+          "http://a.com/|" <> String.duplicate("a", 2_035)
+        ] do
+      assert Defang.normalise(:url, value) == {:error, :invalid}, value
+    end
+
+    assert {:ok, :url, _, []} =
+             Defang.normalise(:url, "http://a.com/|" <> String.duplicate("a", 2_034))
+  end
+
+  test "an email address alone takes every character of an RFC 5322 atom in its local part" do
+    for local <- ["a=b", "=1+1", "!#$%&*/=?^_`{|}~-", "a.b=c"] do
+      value = local <> "@evil.com"
+      assert Defang.normalise(:email, value) == {:ok, :email, value, []}, value
+      assert Defang.normalise(value) == {:ok, :email, value, []}, value
+    end
+
+    assert Defang.normalise(:email, "A=B@Evil.com") == {:ok, :email, "a=b@evil.com", []}
+
+    for value <- ["a..b@evil.com", ".a@evil.com", "a.@evil.com", "a@b@evil.com", "a=b@evil.c0m"] do
+      assert Defang.normalise(:email, value) == {:error, :invalid}, value
+    end
+  end
+
+  test "the host of a URL and the domain of an email address alone are read by form" do
+    for {type, value} <- [
+          url: "http://evil.zz/",
+          url: "http://dc01.internal/a",
+          email: "bob@evil.zz",
+          email: "bob@dc01.internal"
+        ] do
+      assert Defang.normalise(type, value) == {:ok, type, value, [:unknown_tld]}, value
+      assert Defang.normalise(value) == {:ok, type, value, [:unknown_tld]}, value
+    end
+
+    assert Defang.normalise(:url, "http://abc.onion/") == {:ok, :url, "http://abc.onion/", []}
+
+    for {type, value} <- [url: "http://evil.c0m/", email: "bob@evil.c0m", email: "bob@a.b"] do
+      assert Defang.normalise(type, value) == {:error, :invalid}, value
+    end
+
+    # A text is read as before.
+    assert Defang.extract("mail bob@evil.zz at http://evil.zz/") == []
+  end
+
+  test "a value of more than 4,096 bytes is invalid before it is read" do
+    value = String.duplicate("10.0.0.0/7 ", 95_000)
+
+    {time, results} =
+      :timer.tc(fn ->
+        [
+          Defang.normalise(:ipv4_cidr, value),
+          Defang.normalise(value),
+          Defang.within?(value, "10.0.0.0/8")
+        ]
+      end)
+
+    assert results == [{:error, :invalid}, {:error, :invalid}, false]
+    assert time < 50_000
+    assert_raise ArgumentError, fn -> Defang.within?("10.0.0.1", value) end
+
+    assert Defang.normalise(:md5, String.duplicate("a", 4_097)) == {:error, :invalid}
+  end
+
+  test "a domain alone can end with the dot of the root" do
+    assert Defang.normalise(:domain, "a-b.org.") == {:ok, :domain, "a-b.org", []}
+
+    assert Defang.normalise(:domain, "Evil.Example.COM.") ==
+             {:ok, :domain, "evil.example.com", []}
+
+    assert Defang.normalise(:url, "http://evil.com./a") == {:ok, :url, "http://evil.com/a", []}
+    assert Defang.normalise(:email, "bob@evil.com.") == {:ok, :email, "bob@evil.com", []}
+
+    for {type, value} <- [url: "http://evil.com../a", email: "bob@evil.com.."] do
+      assert Defang.normalise(type, value) == {:error, :invalid}, value
+    end
+
+    assert Defang.normalise(:domain, "Evil.ZZ.") == {:ok, :domain, "evil.zz", [:unknown_tld]}
+    assert Defang.normalise("a-b.org.") == {:ok, :domain, "a-b.org", []}
+
+    for value <- ["a-b.org..", ".", "a-b..org"] do
+      assert Defang.normalise(:domain, value) == {:error, :invalid}, value
+    end
+  end
+
+  test "IPv4 text is not IPv6" do
+    assert Defang.normalise(:ipv6, "8.8.8.8") == {:error, :invalid}
+    assert Defang.normalise(:ipv6_cidr, "8.8.8.0/24") == {:error, :invalid}
+    assert Defang.normalise(:ipv6, "::ffff:8.8.8.8") == {:ok, :ipv4, "8.8.8.8", []}
+  end
+
   test "URLs: http, https and ftp, ports from 1 to 65535 without leading zeros, 2,048 bytes" do
     assert Defang.normalise(:url, "HTTP://evil.com:080/a") ==
              {:ok, :url, "http://evil.com:80/a", []}
@@ -176,9 +292,11 @@ defmodule Defang.NormaliseTest do
       assert Defang.normalise(:domain, value) == {:error, :invalid}, value
     end
 
-    # Only domains.
-    assert Defang.normalise(:url, "http://evil.zz/") == {:error, :invalid}
-    assert Defang.normalise(:email, "bob@evil.zz") == {:error, :invalid}
+    # Also the hosts of URLs and the domains of email addresses.
+    assert Defang.normalise(:url, "http://evil.zz/") ==
+             {:ok, :url, "http://evil.zz/", [:unknown_tld]}
+
+    assert Defang.normalise(:email, "bob@evil.zz") == {:ok, :email, "bob@evil.zz", [:unknown_tld]}
   end
 
   test "the type changes only as in extract/2" do

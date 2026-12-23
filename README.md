@@ -20,7 +20,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.6.0"}
+    {:defang, "~> 0.6.1"}
   ]
 end
 ```
@@ -72,7 +72,13 @@ Only user agents, Windows paths, registry keys and ASNs hold plain spaces, one a
 where `extract/2` takes them.
 There is no context, so a hash without a label is a hash, and nothing is tagged `:ambiguous`.
 A domain is checked by its form only, so names of private networks and new top-level domains,
-such as `dc01.internal` and `evil.zz`, are tagged `:unknown_tld`.
+such as `dc01.internal` and `evil.zz`, are tagged `:unknown_tld`, and the final dot of the root is
+left out. So are the host of a URL and the domain of an email address: `http://evil.zz/`,
+`bob@dc01.internal.`. Values are kept as feeds give them: a URL keeps every character after its
+host and port but spaces (`http://a.com/x|y`, `http://a.com/a)`), and the local part of an email
+address any character of an RFC 5322 atom (`a=b@evil.com`). In a text, those characters end a URL
+or an address, and `extract/2` finds them as before. A value of more than 4,096 bytes is invalid
+before it is read.
 
 `normalise/1` finds the type, trying in order an IPv4 and an IPv6 address, an IPv4 and an IPv6
 network, a domain, a URL, an email address and a hash, then the other types. A domain must have
