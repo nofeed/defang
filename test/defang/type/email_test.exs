@@ -5,7 +5,8 @@ defmodule Defang.Type.EmailTest do
 
   test "addresses" do
     for {text, value} <- [
-          {"Bob.Smith+x@EVIL.com", "Bob.Smith+x@evil.com"},
+          {"Bob.Smith+x@EVIL.com", "bob.smith+x@evil.com"},
+          {"Evil@Example.com", "evil@example.com"},
           {"<bob@evil.com>,", "bob@evil.com"},
           {"mailto:bob@evil.com?subject=x", "bob@evil.com"},
           {"'bob@evil.com'", "bob@evil.com"},

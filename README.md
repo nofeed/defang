@@ -3,10 +3,11 @@
 Finds indicators of compromise (IOCs) in any text, defanged or not: phishing emails, alerts,
 vendor reports, chat logs. It also refangs and defangs text.
 
-Version 0.5 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
+Version 0.6 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
 SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous systems, MAC
 addresses, Bitcoin and Monero addresses, file names, Windows and Unix paths, Windows registry keys
-and user agents. It can turn them into STIX 2.1 objects and patterns.
+and user agents. It normalises one value alone, such as the entry of a feed, tells whether an
+address lies in a network, and can turn indicators into STIX 2.1 objects and patterns.
 
 Requires Elixir 1.20 or later. It has no runtime dependencies: the STIX mapping needs
 [stix](https://hex.pm/packages/stix), which is optional. The checksum of Bitcoin addresses needs
@@ -19,7 +20,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.5.0"}
+    {:defang, "~> 0.6.0"}
   ]
 end
 ```
@@ -54,10 +55,35 @@ Defang.extract(~S(Drops %APPDATA%\run.ps1, sets HKCU\Software\Microsoft\Windows\
 Defang.refang("evil[.]com")             #=> "evil.com"
 Defang.defang("http://evil.com")        #=> "hxxp://evil[.]com"
 Defang.defang(:domain, "evil.zz")       #=> "evil[.]zz", for one stored value
+
+Defang.normalise(:email, "Evil@Example.com")  #=> {:ok, :email, "evil@example.com", []}
+Defang.normalise("::ffff:10.0.0.1")           #=> {:ok, :ipv4, "10.0.0.1", [:private]}
+Defang.normalise(:domain, "evil.zz")          #=> {:ok, :domain, "evil.zz", [:unknown_tld]}
+Defang.within?("10.1.2.3", "10.0.0.0/8")      #=> true
 ```
 
 `extract/2` returns every occurrence, in order. `Defang.unique/1` keeps the first of each type
 and value.
+
+`normalise/2` gives the value and tags that `extract/2` gives, for a value that is all one
+indicator of the type, and `{:error, :invalid}` otherwise. It refangs nothing. Bytes that are not
+UTF-8, control characters, line breaks and spaces other than the plain one make a value invalid.
+Only user agents, Windows paths, registry keys and ASNs hold plain spaces, one at a time and inside,
+where `extract/2` takes them.
+There is no context, so a hash without a label is a hash, and nothing is tagged `:ambiguous`.
+A domain is checked by its form only, so names of private networks and new top-level domains,
+such as `dc01.internal` and `evil.zz`, are tagged `:unknown_tld`.
+
+`normalise/1` finds the type, trying in order an IPv4 and an IPv6 address, an IPv4 and an IPv6
+network, a domain, a URL, an email address and a hash, then the other types. A domain must have
+a known top-level domain there, and is tagged `:ambiguous` as in `extract/2`. A domain by its form
+only comes last, so `report.pdf` is a file name.
+
+`:unknown_tld` and `:ambiguous` are hints about the value, not special ranges like `:private`.
+
+`within?/2` tells whether an address or a network lies in a network, and an address as the network
+holds itself. It raises `ArgumentError` if the network is neither, so that a list of networks to
+never block cannot fail silently.
 
 `start` and `length` are bytes of the original text. `Defang.Match.char_range/2` converts them
 to UTF-16 code units, for JavaScript.
@@ -176,7 +202,10 @@ caller decides.
   - The first label is not one that package names start with: `com`, `org`, `net`, `edu`, `gov`, `io`,
     `java`, `javax` and `android`, as in `org.apache.commons.io.FileUtils`.
 - **Onion services** need a name of 56 characters, or 16 in the old version.
-- **URLs** need a host that is a valid domain or IP address. As in browsers, it is what follows the
+- **URLs** have the scheme `http`, `https` or `ftp`, a port from 1 to 65535, written without
+  leading zeros in the value (`:080` gives `:80`), and at most 2,048 bytes. A longer URL is
+  reported only by its host, and the domains in it. They need a host that is a valid domain or IP
+  address. As in browsers, it is what follows the
   last `@`: the host of `http://a@google.com@evil.com` is `evil.com`.
   If the host is an IP address, the URL has its tags, such as `:private`.
 - **IPv4.** Four numbers right after `version` or `ver` are a version, and so is `v1.2.3.4`. In
@@ -184,15 +213,19 @@ caller decides.
   disagrees on whether they are octal. Before a dot and a letter, as in `1.2.3.4.Then`, the
   confidence is `:low`: it can also be a version, as in `lib-1.2.3.4.jar`, or part of a host name,
   as in `4.3.2.1.in-addr.arpa`, where it is only returned with `nested: true` or `types: [:ipv4]`.
-- **IPv6** addresses need a digit, because `a::b` is usually code. Eight pairs of digits are a
+- **IPv6** addresses need a digit, because `a::b` is usually code, except in `normalise/2`.
+  Outside `2000::/3`, an address or network without another tag is `:reserved`: none of it is
+  global unicast. Eight pairs of digits are a
   hardware address or a fingerprint. IPv4-mapped addresses (`::ffff:0:0/96`), such as
   `::ffff:1.2.3.4`, are IPv4 addresses, with `1.2.3.4` as their value and the whole text as `raw`.
   So are mapped networks of a prefix of 96 or more: `::ffff:1.2.3.0/120` gives `1.2.3.0/24`. NAT64
-  (`64:ff9b::/96`) and IPv4-compatible (`::1.2.3.4`) addresses stay IPv6.
+  (`64:ff9b::/96`) and IPv4-compatible (`::1.2.3.4`) addresses stay IPv6. A NAT64 address has the
+  tags of the IPv4 address inside it, and a NAT64 network is `:reserved`.
 - **Networks** have every bit after the prefix set to zero: `10.1.2.3/8` gives `10.0.0.0/8`, tagged
   `:host_bits`, since the text can also be an address with its netmask. That address is returned
   with `nested: true` or `types: [:ipv4]`. A network is tagged `:private` and so on only if all of
-  it is in that block: `10.0.0.0/7` and `0.0.0.0/0` are not tagged.
+  it is in that block. A network that holds part of a block has its tag with `overlaps_` before it:
+  `10.0.0.0/7` is `:overlaps_private`, and `0.0.0.0/0` has every `overlaps_` tag.
 - **Hashes** are whole runs of hexadecimal digits. Their confidence is `:low` unless the nearest
   label in the 64 bytes before them, on the same line, names the algorithm or says `hash`,
   `checksum` or `digest`, also in the plural. Labels start a word, as in `file_md5` and `fileHash`, so `rehash`,
@@ -297,9 +330,11 @@ Extraction stays pure and without dependencies, and STIX stays optional. Behavio
 listed first in the changelog.
 
 - **0.5**: networks without host bits, and IPv4-mapped IPv6 addresses as IPv4.
-- **0.6**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
+- **0.6**: one value normalised alone, tags for networks that overlap a special block, addresses
+  within networks, and email addresses in lower case.
+- **0.7**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
   and allow and deny lists supplied by the caller, which tag matches and never drop them.
-- **0.7**: streaming extraction for very large inputs, in bounded memory, with a single-pass
+- **0.8**: streaming extraction for very large inputs, in bounded memory, with a single-pass
   scanner and a throughput target that includes the worst case.
 - **After stix 0.7**: STIX patterns for networks, with `ISSUBSET`, and objects for paths, registry
   keys, autonomous systems and MAC addresses when stix has them.

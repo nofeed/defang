@@ -7,6 +7,10 @@ defmodule Defang.Type.URL do
   alias Defang.{Chars, IP}
   alias Defang.Type.{Domain, IPv4}
 
+  # Longer URLs are rare, and many tools refuse them. The host of one is still a domain or
+  # an address.
+  @max_size 2_048
+
   @impl true
   def types, do: [:url]
 
@@ -22,7 +26,7 @@ defmodule Defang.Type.URL do
     ~r/(?<![A-Za-z0-9_])(https?|ftp):\/\/((?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+)(\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)((?>:[0-9]++(?!\.[0-9])|:(?=[\/?#])|))(?!%[0-9A-F]{2})/i
     |> Regex.scan(text, return: :index)
     |> Enum.reduce({[], 0}, fn [{start, _length} | _] = spans, {found, previous_end} ->
-      # URLs inside the previous one are skipped.
+      # URLs inside the previous one are skipped, also inside one that is too long.
       with true <- start >= previous_end, {parsed, size} <- parse(spans, text) do
         {[{start, parsed} | found], start + size}
       else
@@ -30,6 +34,7 @@ defmodule Defang.Type.URL do
       end
     end)
     |> elem(0)
+    |> Enum.reject(fn {_start, {:url, value, _size, _extra}} -> byte_size(value) > @max_size end)
     |> Enum.reverse()
   end
 
@@ -43,20 +48,19 @@ defmodule Defang.Type.URL do
     with {value, size, tags} <- parse_host(host) do
       origin = "#{String.downcase(scheme, :ascii)}://#{userinfo}#{value}"
       extra = [tags: tags, host: value]
+      port = port(port)
 
       cond do
         size < byte_size(host) ->
           size = byte_size(scheme) + 3 + byte_size(userinfo) + size
           {{:url, origin, size, [confidence: :low] ++ extra}, size}
 
-        port?(port) ->
+        port != :error ->
           rest = binary_part(text, start + length, byte_size(text) - start - length)
           size = length + path_size(rest)
           url = text |> binary_part(start, size) |> trim()
           path = binary_part(url, byte_size(url), -max(byte_size(url) - length, 0))
-
-          {{:url, "#{origin}#{String.replace_suffix(port, ":", "")}#{path}", byte_size(url),
-            extra}, size}
+          {{:url, "#{origin}#{port}#{path}", byte_size(url), extra}, size}
 
         true ->
           :error
@@ -119,6 +123,13 @@ defmodule Defang.Type.URL do
     end
   end
 
-  defp port?(":" <> digits) when digits != "", do: String.to_integer(digits) <= 65_535
-  defp port?(_empty), do: true
+  # Without leading zeros: :080 is :80. An empty one is left out.
+  defp port(":" <> digits) when digits != "" do
+    case String.to_integer(digits) do
+      number when number in 1..65_535 -> ":#{number}"
+      _out_of_range -> :error
+    end
+  end
+
+  defp port(_empty), do: ""
 end

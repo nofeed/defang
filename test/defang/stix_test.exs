@@ -54,7 +54,7 @@ if Code.ensure_loaded?(Defang.Stix) do
               {"::ffff:1.2.3.4", :ipv4, IPv4Addr, value: "1.2.3.4"},
               {"Evil.COM", :domain, DomainName, value: "evil.com"},
               {"https://evil.com/Gate", :url, URL, value: "https://evil.com/Gate"},
-              {"Anna@evil.com", :email, EmailAddr, value: "Anna@evil.com"},
+              {"Anna@evil.com", :email, EmailAddr, value: "anna@evil.com"},
               {"md5 #{String.duplicate("A", 32)}", :md5, File,
                hashes: %{"MD5" => String.duplicate("a", 32)}},
               {"sha1 #{String.duplicate("b", 40)}", :sha1, File,

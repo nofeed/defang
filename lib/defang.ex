@@ -29,6 +29,13 @@ defmodule Defang do
   @network_types @network |> Enum.flat_map(& &1.types()) |> Enum.uniq()
   @artifact_types Enum.flat_map(@artifacts, & &1.types())
 
+  # The order in which `normalise/1` tries the types, for a value that is more than one.
+  @order [:ipv4, :ipv6, :ipv4_cidr, :ipv6_cidr, :domain, :url, :email, :md5, :sha1, :sha256] ++
+           [:sha512, :cve, :mitre_attack, :asn, :mac, :bitcoin, :monero, :file_name] ++
+           [:windows_path, :unix_path, :registry_key, :user_agent]
+
+  @ip_types [:ipv4, :ipv4_cidr, :ipv6, :ipv6_cidr]
+
   @type option ::
           {:types, [Match.type()]}
           | {:refang, boolean()}
@@ -170,6 +177,184 @@ defmodule Defang do
       {{_start, before}, _next} when before.start + before.length > start -> false
       {_before, {next, _match}} when next < start + length -> false
       _neighbours -> true
+    end
+  end
+
+  @doc """
+  Gives the type, value and tags that `extract/2` gives for `value`, if all of it is one
+  indicator of `type`. Otherwise `{:error, :invalid}`.
+
+  It is for values that are already alone, such as the entries of a feed. Nothing is
+  refanged. Bytes that are not UTF-8, control characters, line breaks and spaces other
+  than the plain one make a value invalid. Plain spaces are only part of user agents, Windows
+  paths, registry keys and ASNs, one at a time and inside. There is no context: a hash
+  without a label is a hash, an IPv6 address needs no digit, and nothing is tagged
+  `:ambiguous`. A domain is checked by its form only: one under a top-level domain that is
+  not in the list, such as `dc01.internal`, is tagged `:unknown_tld`. The type changes as
+  in `extract/2`: IPv4-mapped addresses and networks are IPv4.
+
+      iex> Defang.normalise(:ipv4, "203.0.113.7")
+      {:ok, :ipv4, "203.0.113.7", [:documentation]}
+      iex> Defang.normalise(:ipv4_cidr, "10.1.2.3/8")
+      {:ok, :ipv4_cidr, "10.0.0.0/8", [:private, :host_bits]}
+      iex> Defang.normalise(:ipv4_cidr, "10.0.0.0/7")
+      {:ok, :ipv4_cidr, "10.0.0.0/7", [:overlaps_private]}
+      iex> Defang.normalise(:ipv6, "2001:DB8:0::1")
+      {:ok, :ipv6, "2001:db8::1", [:documentation]}
+      iex> Defang.normalise(:ipv6, "::ffff:1.2.3.4")
+      {:ok, :ipv4, "1.2.3.4", []}
+      iex> Defang.normalise(:ipv6_cidr, "2001:db8::/32")
+      {:ok, :ipv6_cidr, "2001:db8::/32", [:documentation]}
+      iex> Defang.normalise(:domain, "Evil.COM")
+      {:ok, :domain, "evil.com", []}
+      iex> Defang.normalise(:domain, "evil.zz")
+      {:ok, :domain, "evil.zz", [:unknown_tld]}
+      iex> Defang.normalise(:domain, "evil[.]com")
+      {:error, :invalid}
+      iex> Defang.normalise(:url, "HTTP://Evil.com/A")
+      {:ok, :url, "http://evil.com/A", []}
+      iex> Defang.normalise(:email, "Evil@Example.com")
+      {:ok, :email, "evil@example.com", []}
+      iex> Defang.normalise(:md5, "D41D8CD98F00B204E9800998ECF8427E")
+      {:ok, :md5, "d41d8cd98f00b204e9800998ecf8427e", []}
+      iex> Defang.normalise(:sha1, "da39a3ee5e6b4b0d3255bfef95601890afd80709")
+      {:ok, :sha1, "da39a3ee5e6b4b0d3255bfef95601890afd80709", []}
+      iex> {:ok, :sha256, _, []} = Defang.normalise(:sha256, String.duplicate("ab", 32))
+      iex> {:ok, :sha512, _, []} = Defang.normalise(:sha512, String.duplicate("ab", 64))
+      iex> Defang.normalise(:cve, "cve-2014-0160")
+      {:ok, :cve, "CVE-2014-0160", []}
+      iex> Defang.normalise(:mitre_attack, "T1059.001")
+      {:ok, :mitre_attack, "T1059.001", []}
+      iex> Defang.normalise(:asn, "ASN64512")
+      {:ok, :asn, "AS64512", [:private]}
+      iex> Defang.normalise(:mac, "00-15-5D-01-CA-05")
+      {:ok, :mac, "00:15:5d:01:ca:05", []}
+      iex> Defang.normalise(:bitcoin, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+      {:ok, :bitcoin, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", []}
+      iex> monero = "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"
+      iex> Defang.normalise(:monero, monero)
+      {:ok, :monero, monero, []}
+      iex> Defang.normalise(:file_name, "invoice.exe")
+      {:ok, :file_name, "invoice.exe", []}
+      iex> Defang.normalise(:windows_path, ~S"C:\\Program Files\\x.exe")
+      {:ok, :windows_path, ~S"C:\\Program Files\\x.exe", []}
+      iex> Defang.normalise(:unix_path, "/etc/passwd")
+      {:ok, :unix_path, "/etc/passwd", []}
+      iex> Defang.normalise(:registry_key, ~S"HKLM\\Software\\Run")
+      {:ok, :registry_key, ~S"HKEY_LOCAL_MACHINE\\Software\\Run", []}
+      iex> Defang.normalise(:user_agent, "Mozilla/5.0 (Windows NT 10.0)")
+      {:ok, :user_agent, "Mozilla/5.0 (Windows NT 10.0)", []}
+      iex> Defang.normalise(:domain, " evil.com")
+      {:error, :invalid}
+  """
+  @spec normalise(Match.type(), binary()) ::
+          {:ok, Match.type(), String.t(), [Match.tag()]} | {:error, :invalid}
+  def normalise(type, value) do
+    case known(type, value) || alone(type, value) do
+      {:ok, type, normal, tags} -> {:ok, type, normal, List.delete(tags, :ambiguous)}
+      nil -> {:error, :invalid}
+    end
+  end
+
+  @doc """
+  Gives the type, value and tags of `value`, if all of it is one indicator of some type, as
+  `normalise/2` does. A value that can be more than one is the first of: an IPv4 and an IPv6
+  address, an IPv4 and an IPv6 network, a domain, a URL, an email address, a hash, then the
+  other types in the order of `t:Defang.Match.type/0`. Here a domain needs a known top-level
+  domain, and is tagged `:ambiguous` as in `extract/2`. A domain by its form only comes
+  last, so that `report.pdf` is a file name.
+
+      iex> Defang.normalise("::ffff:10.0.0.1")
+      {:ok, :ipv4, "10.0.0.1", [:private]}
+      iex> Defang.normalise("setup.sh")
+      {:ok, :domain, "setup.sh", [:ambiguous]}
+      iex> Defang.normalise("report.pdf")
+      {:ok, :file_name, "report.pdf", []}
+      iex> Defang.normalise("evil.zz")
+      {:ok, :domain, "evil.zz", [:unknown_tld]}
+      iex> Defang.normalise("not an indicator")
+      {:error, :invalid}
+  """
+  @spec normalise(binary()) ::
+          {:ok, Match.type(), String.t(), [Match.tag()]} | {:error, :invalid}
+  def normalise(value),
+    do:
+      Enum.find_value(@order, &known(&1, value)) ||
+        Enum.find_value([:ipv6, :ipv6_cidr, :domain], &alone(&1, value)) || {:error, :invalid}
+
+  # One match of the type's module that takes all of the value.
+  defp known(type, value) when type in @types and is_binary(value) do
+    size = byte_size(value)
+
+    if clean?(value) do
+      for(
+        module <- @modules,
+        type in module.types(),
+        {0, {_found, _normal, ^size, _extra} = parsed} <- module.matches(value),
+        do: parsed
+      )
+      |> Enum.find_value(&result(type, &1))
+    end
+  end
+
+  defp known(_type, _value), do: nil
+
+  # What only a value alone can be: an IPv6 address without digits, which in a text is
+  # more likely code, and a domain under a top-level domain that is not in the list yet.
+  defp alone(type, value) when type in @ip_types and is_binary(value),
+    do: if(clean?(value), do: result(type, Type.IPv6.parse_value(value)))
+
+  defp alone(:domain, value) when is_binary(value),
+    do: if(clean?(value), do: result(:domain, Type.Domain.parse_form(value)))
+
+  defp alone(_type, _value), do: nil
+
+  # The type changes only as in `extract/2`: IPv4-mapped addresses are IPv4.
+  defp result(type, {found, normal, _size, extra})
+       when found == type or {type, found} in [ipv6: :ipv4, ipv6_cidr: :ipv4_cidr],
+       do: {:ok, found, normal, Keyword.get(extra, :tags, [])}
+
+  defp result(_type, _parsed), do: nil
+
+  # No control or format characters, and no whitespace but the plain space, which only the
+  # parsers of user agents, Windows paths, registry keys and ASNs take, one at a time and inside.
+  defp clean?(value),
+    do: String.valid?(value) and not Regex.match?(~r/[^\S ]|\p{C}/u, value)
+
+  @doc """
+  Whether an address, or a network, lies in a network: all its addresses are in it. An
+  address as the network is a /32 or /128, so it holds itself. Both are read as
+  `normalise/1` reads them, so an IPv4-mapped address is its IPv4 address. A first argument
+  that is not an address or a network gives `false`.
+
+  Raises `ArgumentError` if the network is not an address or a network: a list of networks
+  that must never be blocked fails loudly, instead of matching nothing.
+
+      iex> Defang.within?("10.1.2.3", "10.0.0.0/8")
+      true
+      iex> Defang.within?("10.1.0.0/16", "10.0.0.0/8")
+      true
+      iex> Defang.within?("::ffff:10.1.2.3", "10.0.0.0/8")
+      true
+      iex> Defang.within?("10.1.2.3", "10.1.2.3")
+      true
+      iex> Defang.within?("10.0.0.0/7", "10.0.0.0/8")
+      false
+      iex> Defang.within?("evil.com", "10.0.0.0/8")
+      false
+  """
+  @spec within?(binary(), binary()) :: boolean()
+  def within?(address, network) do
+    case {normalise(network), normalise(address)} do
+      {{:ok, type, network, _tags}, {:ok, inner_type, inner, _}}
+      when type in @ip_types and inner_type in @ip_types ->
+        IP.within?(inner, network)
+
+      {{:ok, type, _network, _tags}, _address} when type in @ip_types ->
+        false
+
+      _other ->
+        raise ArgumentError, "expected an address or a network, got: #{inspect(network)}"
     end
   end
 

@@ -10,6 +10,10 @@ defmodule Defang.Type.Domain do
   # reverse lookups.
   @private_suffixes ~w(local localdomain lan internal intranet corp home arpa)
 
+  # The longest label, and the longest name.
+  @max_label 63
+  @max_name 253
+
   # What the names of packages start with: org.apache.commons.io
   @package_roots ~w(com org net edu gov io java javax android)
 
@@ -42,7 +46,7 @@ defmodule Defang.Type.Domain do
   @spec parse(binary(), binary()) :: Type.parsed() | :error
   def parse(candidate, _before) do
     labels = :binary.split(candidate, ".", [:global])
-    short = Enum.take_while(labels, &(byte_size(&1) <= 63))
+    short = Enum.take_while(labels, &(byte_size(&1) <= @max_label))
     size = Enum.reduce(short, -1, &(byte_size(&1) + 1 + &2))
 
     with {count, size, tld} <- longest(Enum.reverse(short), length(short), size),
@@ -55,11 +59,29 @@ defmodule Defang.Type.Domain do
     end
   end
 
+  @doc """
+  Parses a whole name by its form only, under any top-level domain of letters or punycode,
+  as feeds give names of private networks and of new TLDs. A TLD that is not in the list is
+  tagged `:unknown_tld`.
+  """
+  @spec parse_form(binary()) :: Type.parsed() | :error
+  def parse_form(name) do
+    labels = :binary.split(name, ".", [:global])
+    tld = labels |> List.last() |> String.downcase(:ascii)
+
+    if Regex.match?(~r/\A#{source()}\z/, name) and byte_size(name) <= @max_name and
+         Enum.all?(labels, &(byte_size(&1) <= @max_label)) and TLD.form?(tld),
+       do:
+         {:domain, String.downcase(name, :ascii), byte_size(name),
+          tags: if(TLD.valid?(tld) or tld == "onion", do: [], else: [:unknown_tld])},
+       else: :error
+  end
+
   # The number of labels, the size and the TLD. The labels are in reverse.
   defp longest([last, name | labels], count, size) do
     tld = String.downcase(last, :ascii)
 
-    if size <= 253 and registrable?(name, tld),
+    if size <= @max_name and registrable?(name, tld),
       do: {count, size, tld},
       else: longest([name | labels], count - 1, size - byte_size(last) - 1)
   end

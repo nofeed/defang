@@ -139,6 +139,26 @@ defmodule Defang.Type.URLTest do
     assert [%{raw: "http://evil.com"}] = Defang.extract("http://evil.com:")
   end
 
+  test "a port is not 0, and is written without leading zeros" do
+    assert found("http://evil.com:080/a") == [url: "http://evil.com:80/a"]
+
+    for port <- ["0", "00"] do
+      assert found("http://evil.com:#{port}/a") == [domain: "evil.com"], port
+    end
+  end
+
+  test "a URL of more than 2,048 bytes is reported only by its host" do
+    path = "/" <> String.duplicate("a", 2_032)
+    assert found("http://evil.com" <> path) == [url: "http://evil.com" <> path]
+    assert found("http://evil.com/a" <> path) == [domain: "evil.com"]
+
+    # Nor by a URL inside it.
+    assert found("http://evil.com/a" <> path <> "?u=http://x.com/") == [
+             domain: "evil.com",
+             domain: "x.com"
+           ]
+  end
+
   test "an IPv4-mapped host stays IPv6, with the tags of the IPv4 address" do
     assert [%{type: :url, value: "http://[::ffff:10.0.0.1]/", tags: [:private]}] =
              Defang.extract("http://[::ffff:10.0.0.1]/")
