@@ -32,6 +32,23 @@ defmodule Defang.IP do
     with {:ok, ip} <- read(text), do: {format(ip), classify(ip)}
   end
 
+  @doc """
+  Whether `inner`, an address or a network, lies in `network`. Both are values that
+  `parse/1` gave.
+  """
+  @spec within?(String.t(), String.t()) :: boolean()
+  def within?(inner, network) do
+    {ip, size} = prefixed(inner)
+    {base, prefix} = prefixed(network)
+    tuple_size(ip) == tuple_size(base) and size >= prefix and mask(ip, prefix) == base
+  end
+
+  defp prefixed(value) do
+    [address | prefix] = :binary.split(value, "/")
+    {:ok, ip} = read(address)
+    {ip, Enum.reduce(prefix, bits(ip), fn size, _bits -> String.to_integer(size) end)}
+  end
+
   defp read(text) do
     case text |> String.to_charlist() |> :inet.parse_strict_address() do
       {:ok, ip} -> {:ok, ip}
@@ -51,7 +68,9 @@ defmodule Defang.IP do
     network = mask(ip, size)
     host_bits = if network == ip, do: [], else: [:host_bits]
     type = if tuple_size(ip) == 4, do: :ipv4_cidr, else: :ipv6_cidr
-    {type, "#{format(network)}/#{size}", tags(network, size) ++ host_bits}
+
+    {type, "#{format(network)}/#{size}",
+     tags(network, size) ++ overlaps(network, size) ++ host_bits}
   end
 
   defp bits(ip) when tuple_size(ip) == 4, do: 32
@@ -60,10 +79,14 @@ defmodule Defang.IP do
   # The address with every bit after the first `size` set to zero.
   defp mask(ip, size) do
     part = div(bits(ip), tuple_size(ip))
-    address = for n <- Tuple.to_list(ip), into: <<>>, do: <<n::size(part)>>
-    <<network::bitstring-size(^size), _::bitstring>> = address
-    padded = <<network::bitstring, 0::size(bits(ip) - size)>>
-    List.to_tuple(for <<n::size(^part) <- padded>>, do: n)
+
+    ip
+    |> Tuple.to_list()
+    |> Enum.with_index(fn n, index ->
+      kept = (size - index * part) |> max(0) |> min(part)
+      Bitwise.band(n, 2 ** part - 2 ** (part - kept))
+    end)
+    |> List.to_tuple()
   end
 
   defp format({a, b, c, d}), do: "#{a}.#{b}.#{c}.#{d}"
@@ -98,54 +121,99 @@ defmodule Defang.IP do
   @spec classify(:inet.ip_address()) :: [Match.tag()]
   def classify(ip), do: tags(ip, bits(ip))
 
-  # The tag of the special-purpose block that holds every address of the network: the
-  # network address is in it, and its prefix is at least as long. Only the blocks in ::/96
-  # hold others, so they come first.
-  defp tags({10, _, _, _}, size) when size >= 8, do: [:private]
-  defp tags({172, b, _, _}, size) when b in 16..31 and size >= 12, do: [:private]
-  defp tags({192, 168, _, _}, size) when size >= 16, do: [:private]
-  defp tags({127, _, _, _}, size) when size >= 8, do: [:loopback]
-  defp tags({169, 254, _, _}, size) when size >= 16, do: [:link_local]
-  defp tags({192, 0, 2, _}, size) when size >= 24, do: [:documentation]
-  defp tags({198, 51, 100, _}, size) when size >= 24, do: [:documentation]
-  defp tags({203, 0, 113, _}, size) when size >= 24, do: [:documentation]
-  defp tags({a, _, _, _}, size) when a in 224..239 and size >= 4, do: [:multicast]
-  # This network, carrier-grade NAT, protocol assignments, 6to4 relays, benchmarks,
-  # future use.
-  defp tags({0, _, _, _}, size) when size >= 8, do: [:reserved]
-  defp tags({100, b, _, _}, size) when b in 64..127 and size >= 10, do: [:reserved]
-  defp tags({192, 0, 0, _}, size) when size >= 24, do: [:reserved]
-  defp tags({192, 88, 99, _}, size) when size >= 24, do: [:reserved]
-  defp tags({198, b, _, _}, size) when b in 18..19 and size >= 15, do: [:reserved]
-  defp tags({a, _, _, _}, size) when a in 240..255 and size >= 4, do: [:reserved]
+  # The special-purpose blocks: address, prefix and tag. The first that holds an address
+  # tags it, so the blocks inside others come first. An IPv4-mapped or NAT64 address has
+  # the tags of the IPv4 address inside it, and a network of them is reserved, as all of
+  # IPv6 outside 2000::/3 is. ::/96 holds the deprecated IPv4-compatible addresses.
+  # Benchmarks, carrier-grade NAT, 6to4 relays and the like are :reserved.
+  ipv4_blocks = [
+    {{10, 0, 0, 0}, 8, :private},
+    {{172, 16, 0, 0}, 12, :private},
+    {{192, 168, 0, 0}, 16, :private},
+    {{127, 0, 0, 0}, 8, :loopback},
+    {{169, 254, 0, 0}, 16, :link_local},
+    {{192, 0, 2, 0}, 24, :documentation},
+    {{198, 51, 100, 0}, 24, :documentation},
+    {{203, 0, 113, 0}, 24, :documentation},
+    {{224, 0, 0, 0}, 4, :multicast},
+    {{0, 0, 0, 0}, 8, :reserved},
+    {{100, 64, 0, 0}, 10, :reserved},
+    {{192, 0, 0, 0}, 24, :reserved},
+    {{192, 88, 99, 0}, 24, :reserved},
+    {{198, 18, 0, 0}, 15, :reserved},
+    {{240, 0, 0, 0}, 4, :reserved}
+  ]
 
-  defp tags({0, 0, 0, 0, 0, 0, 0, 1}, 128), do: [:loopback]
-  defp tags({0, 0, 0, 0, 0, 0, 0, 0}, 128), do: [:reserved]
-  # IPv4-mapped, NAT64 and the deprecated IPv4-compatible addresses.
-  defp tags({0, 0, 0, 0, 0, 0xFFFF, high, low}, size) when size >= 96,
-    do: tags(embedded_ipv4(high, low), size - 96)
+  ipv6_blocks = [
+    {{0, 0, 0, 0, 0, 0, 0, 1}, 128, :loopback},
+    {{0, 0, 0, 0, 0, 0, 0, 0}, 128, :reserved},
+    {{0, 0, 0, 0, 0, 0xFFFF, 0, 0}, 96, :ipv4},
+    {{0x64, 0xFF9B, 0, 0, 0, 0, 0, 0}, 96, :ipv4},
+    {{0, 0, 0, 0, 0, 0, 0, 0}, 96, :reserved},
+    {{0xFC00, 0, 0, 0, 0, 0, 0, 0}, 7, :private},
+    {{0xFE80, 0, 0, 0, 0, 0, 0, 0}, 10, :link_local},
+    {{0xFF00, 0, 0, 0, 0, 0, 0, 0}, 8, :multicast},
+    {{0x2001, 2, 0, 0, 0, 0, 0, 0}, 48, :reserved},
+    {{0x2001, 0xDB8, 0, 0, 0, 0, 0, 0}, 32, :documentation},
+    {{0x3FFF, 0, 0, 0, 0, 0, 0, 0}, 20, :documentation},
+    {{0x100, 0, 0, 0, 0, 0, 0, 0}, 64, :reserved},
+    # Outside 2000::/3, nothing is global unicast.
+    {{0, 0, 0, 0, 0, 0, 0, 0}, 3, :reserved},
+    {{0x4000, 0, 0, 0, 0, 0, 0, 0}, 2, :reserved},
+    {{0x8000, 0, 0, 0, 0, 0, 0, 0}, 1, :reserved}
+  ]
 
-  defp tags({0x64, 0xFF9B, 0, 0, 0, 0, high, low}, size) when size >= 96,
-    do: tags(embedded_ipv4(high, low), size - 96)
+  ipv4_tags = ipv4_blocks |> Enum.map(&elem(&1, 2)) |> Enum.uniq()
+  overlaps = &:"overlaps_#{&1}"
 
-  defp tags({0, 0, 0, 0, 0, 0, _, _}, size) when size >= 96, do: [:reserved]
+  # With the overlaps_ tags of a network that holds part of the block. A network that
+  # holds part of the IPv4 addresses inside IPv6 ones can hold any IPv4 block.
+  @blocks (for {base, prefix, tag} <- ipv4_blocks ++ ipv6_blocks do
+             tags = if tag == :ipv4, do: Enum.map(ipv4_tags, overlaps), else: [overlaps.(tag)]
+             {base, prefix, tag, tags}
+           end)
 
-  defp tags({a, _, _, _, _, _, _, _}, size) when a in 0xFC00..0xFDFF and size >= 7,
-    do: [:private]
+  # A clause for each block that holds every address of the network: the network address
+  # is in it, and its prefix is at least as long. The parts before the one that the prefix
+  # ends in are fixed, and that one is in a range.
+  for {base, prefix, tag} <- ipv4_blocks ++ ipv6_blocks do
+    width = if tuple_size(base) == 4, do: 8, else: 16
+    count = div(prefix + width - 1, width)
+    {fixed, [first | rest]} = base |> Tuple.to_list() |> Enum.split(count - 1)
+    last = first + 2 ** (count * width - prefix) - 1
+    [part, high, low, size] = Enum.map([:part, :high, :low, :size], &Macro.var(&1, nil))
 
-  defp tags({a, _, _, _, _, _, _, _}, size) when a in 0xFE80..0xFEBF and size >= 10,
-    do: [:link_local]
+    {free, body, least} =
+      if tag == :ipv4,
+        do: {[high, low], quote(do: classify(embedded_ipv4(unquote(high), unquote(low)))), 128},
+        else: {Enum.map(rest, fn _ -> Macro.var(:_, nil) end), [tag], prefix}
 
-  defp tags({a, _, _, _, _, _, _, _}, size) when a in 0xFF00..0xFFFF and size >= 8,
-    do: [:multicast]
+    defp tags({unquote_splicing(fixed), unquote(part), unquote_splicing(free)}, unquote(size))
+         when unquote(part) in unquote(first)..unquote(last)//1 and
+                unquote(size) >= unquote(least),
+         do: unquote(body)
+  end
 
-  # Benchmarks.
-  defp tags({0x2001, 2, 0, _, _, _, _, _}, size) when size >= 48, do: [:reserved]
-  defp tags({0x2001, 0xDB8, _, _, _, _, _, _}, size) when size >= 32, do: [:documentation]
-
-  defp tags({0x3FFF, b, _, _, _, _, _, _}, size) when b in 0..0xFFF and size >= 20,
-    do: [:documentation]
-
-  defp tags({0x100, 0, 0, 0, _, _, _, _}, size) when size >= 64, do: [:reserved]
   defp tags(_ip, _size), do: []
+
+  # The overlaps_ tags of the blocks that the network, with no host bits, holds part of
+  # without being inside them: those inside it.
+  defp overlaps(ip, size) do
+    for {base, _prefix, _tag, _tags} = block <- @blocks,
+        tuple_size(base) == tuple_size(ip),
+        overlap <- held(ip, size, block),
+        uniq: true,
+        do: overlap
+  end
+
+  # Inside a block of IPv4 addresses, the network holds part of the IPv4 blocks in it.
+  defp held({_, _, _, _, _, _, high, low} = ip, size, {base, prefix, :ipv4, _tags})
+       when size >= prefix,
+       do:
+         if(mask(ip, prefix) == base, do: overlaps(embedded_ipv4(high, low), size - 96), else: [])
+
+  defp held(_ip, size, {_base, prefix, _tag, _tags}) when size >= prefix, do: []
+
+  defp held(ip, size, {base, _prefix, _tag, tags}),
+    do: if(mask(base, size) == ip, do: tags, else: [])
 end

@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+### Behaviour changes
+
+- **Breaking:** email addresses are in lower case, the local part too: `Evil@Example.com` gives
+  `evil@example.com`, where 0.5 kept `Evil`. Mail providers ignore the case of the local part,
+  so `Evil@` and `evil@` are one value. `raw` keeps the text as written. `Defang.Stix` builds the
+  object from the new value, so the identifier of an address with capitals changes.
+- A network that holds part of a special block, without being inside it, has the tag of the block
+  with `overlaps_` before it: `10.0.0.0/7` is `:overlaps_private`, and `0.0.0.0/0` has every
+  `overlaps_` tag. Tags for the blocks a network is inside don't change.
+- An IPv6 address or network outside `2000::/3` without another tag is `:reserved`, since none
+  of it is global unicast: `1::1` and `a::b` had no tag, and `fe80::/9` is
+  `[:reserved, :overlaps_link_local]`. A NAT64 address keeps the tags of the IPv4 address inside
+  it, but a NAT64 network is `:reserved`: `64:ff9b::a00:0/104` was `:private`.
+- URLs: a port is written without leading zeros (`:080` gives `:80`), port 0 is refused, and a
+  URL of more than 2,048 bytes is reported only by its host and the domains in it, not as a URL.
+
+### Added
+
+- `Defang.normalise/2` gives the type, value and tags that `extract/2` gives for a value that is
+  all one indicator of a type, or `{:error, :invalid}`. It refangs nothing, refuses control
+  characters, line breaks and spaces (except single plain spaces inside user agents, Windows paths,
+  registry keys and ASNs), and has no context rules. It checks a domain by its form only: `dc01.internal`
+  and `evil.zz` are domains tagged `:unknown_tld`. `extract/2` and `normalise/2` share every
+  parser.
+- `Defang.normalise/1` finds the type, in the order IPv4, IPv6, IPv4 network, IPv6 network,
+  domain, URL, email, hash, then the others. A domain needs a known top-level domain there, and
+  keeps `:ambiguous`, except as the last try: `report.pdf` is a file name.
+- `Defang.within?/2` tells whether an address or a network lies in a network. An address as the
+  network holds itself, a mapped address is its IPv4 address, and a network that is not an
+  address or a network raises `ArgumentError`.
+- The tags `:overlaps_private`, `:overlaps_loopback`, `:overlaps_link_local`,
+  `:overlaps_documentation`, `:overlaps_multicast`, `:overlaps_reserved` and `:unknown_tld`.
+
 ## [0.5.1] - 2026-12-22
 
 ### Behaviour changes
@@ -221,7 +256,8 @@ Values, tags and confidence can differ from 0.1.0. The entries say where.
 - `Defang.refang/1` and `Defang.defang/1`.
 - `mix defang.update_tlds`, which refreshes the list of top-level domains.
 
-[Unreleased]: https://github.com/nofeed/defang/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/nofeed/defang/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/nofeed/defang/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/nofeed/defang/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/nofeed/defang/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/nofeed/defang/compare/v0.4.0...v0.4.1

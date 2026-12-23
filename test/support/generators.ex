@@ -174,7 +174,9 @@ defmodule Defang.Generators do
                 list_of(string([?a..?z, ?A..?Z, ?0..?9, ?_, ?%, ?=], min_length: 1)),
                 &min(&1, 500)
               ) do
-      {:url, "#{scheme}://#{host}#{port}#{Enum.map(path, &"/#{&1}")}"}
+      url = IO.iodata_to_binary(["#{scheme}://#{host}#{port}", Enum.map(path, &"/#{&1}")])
+      # The longest URL.
+      {:url, binary_part(url, 0, min(byte_size(url), 2_048))}
     end
   end
 

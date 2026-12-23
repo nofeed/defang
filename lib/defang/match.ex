@@ -10,8 +10,9 @@ defmodule Defang.Match do
       are in upper case, autonomous systems are written `AS13335`, and MAC addresses
       `00:15:5d:01:ca:05`. Registry keys have the full name of their hive,
       `HKEY_LOCAL_MACHINE`, and the doubled backslashes of escaped JSON in paths and
-      registry keys are halved. URL paths, the local part of email addresses, base 58
-      addresses, file names, paths and user agents keep their case, which can matter.
+      registry keys are halved. Email addresses are in lower case, the local part too, as
+      mail providers ignore its case. URL paths, base 58 addresses, file names, paths and
+      user agents keep their case, which can matter.
     * `raw` - the exact text it was found as.
     * `start`, `length` - the position of `raw`, in bytes:
       `binary_part(text, match.start, match.length) == match.raw`. See
@@ -57,10 +58,12 @@ defmodule Defang.Match do
   @typedoc """
   IP addresses and networks have at most one of `:private`, `:loopback`,
   `:link_local`, `:documentation`, `:multicast` and `:reserved`. A network has
-  one only if all of it is inside that block, so `10.1.0.0/16` is `:private`, but
-  `10.0.0.0/7` and `0.0.0.0/0` have none. A URL is tagged by the IP address that is
-  its host. NAT64 (`64:ff9b::/96`) addresses have the tags of the IPv4 address
-  inside them. IPv4-mapped addresses (`::ffff:0:0/96`) are IPv4.
+  one only if all of it is inside that block, so `10.1.0.0/16` is `:private`. A network
+  that holds part of a block, without being inside it, has the tag of the block with
+  `overlaps_` before it: `10.0.0.0/7` is `:overlaps_private`, and `0.0.0.0/0` has every
+  `overlaps_` tag. A URL is tagged by the IP address that is its host. NAT64
+  (`64:ff9b::/96`) addresses have the tags of the IPv4 address inside them, and NAT64
+  networks are `:reserved`. IPv4-mapped addresses (`::ffff:0:0/96`) are IPv4.
 
   `:host_bits` is for networks written with bits set after the prefix, as in
   `10.1.2.3/8`, whose value is `10.0.0.0/8`. Such a text can also be an address with
@@ -71,9 +74,17 @@ defmodule Defang.Match do
 
   `:reserved` covers the other special blocks, such as carrier-grade NAT
   (`100.64.0.0/10`), benchmarks (`198.18.0.0/15`, `2001:2::/48`), 6to4 relays
-  (`192.88.99.0/24`) and IPv4-compatible addresses (`::/96`).
+  (`192.88.99.0/24`), IPv4-compatible addresses (`::/96`) and all of IPv6 outside
+  `2000::/3`, which is not global unicast.
 
   `:ambiguous` is for domains that may be file names, such as `setup.sh`.
+
+  `:unknown_tld` is for a domain under a top-level domain that is not in the list, which
+  only `Defang.normalise/2` and `Defang.normalise/1` accept, as they check a domain by its
+  form: `dc01.internal`, `evil.zz`.
+
+  `:ambiguous`, `:unknown_tld` and `:host_bits` describe the value and how it was
+  written. They are hints, not special ranges.
   """
   @type tag ::
           :private
@@ -82,8 +93,15 @@ defmodule Defang.Match do
           | :documentation
           | :multicast
           | :reserved
+          | :overlaps_private
+          | :overlaps_loopback
+          | :overlaps_link_local
+          | :overlaps_documentation
+          | :overlaps_multicast
+          | :overlaps_reserved
           | :host_bits
           | :ambiguous
+          | :unknown_tld
 
   @type confidence :: :high | :low
 

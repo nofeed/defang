@@ -27,24 +27,33 @@ defmodule Defang.Type.IPv6 do
     end
   end
 
-  defp parse(candidate, _before) do
-    with true <- address_like?(candidate),
-         {type, value, tags} <- IP.parse(candidate) do
-      {type, value, byte_size(candidate), tags: tags}
+  # Without digits it is more likely code: "a::b", "::".
+  defp parse(candidate, _before),
+    do: if(digit?(candidate), do: parse_value(candidate), else: :error)
+
+  @doc """
+  Parses an address or network that is all of `value`, which needs no digit: alone, `::`
+  is not code.
+  """
+  @spec parse_value(binary()) :: Type.parsed() | :error
+  def parse_value(value) do
+    with false <- eui64?(value),
+         true <- Regex.match?(~r/\A[0-9a-f:.]++(?:\/[0-9]{1,3})?\z/i, value),
+         {type, normal, tags} <- IP.parse(value) do
+      {type, normal, byte_size(value), tags: tags}
     else
       _ -> :error
     end
   end
 
   # Eight pairs of digits are an EUI-64 or a key fingerprint.
-  defp address_like?(
+  defp eui64?(
          <<_::16, ?:, _::16, ?:, _::16, ?:, _::16, ?:, _::16, ?:, _::16, ?:, _::16, ?:, _::16>>
        ),
-       do: false
+       do: true
 
-  defp address_like?(candidate), do: digit?(candidate)
+  defp eui64?(_candidate), do: false
 
-  # Without digits it is more likely code: "a::b", "::".
   defp digit?(<<char, _::binary>>) when char in ?0..?9, do: true
   defp digit?(<<char, rest::binary>>) when char != ?/, do: digit?(rest)
   defp digit?(_rest), do: false

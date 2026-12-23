@@ -1,6 +1,16 @@
 defmodule Defang.Type.IPTest do
   use ExUnit.Case, async: true
 
+  # Every IPv4 block, which 0.0.0.0/0 holds part of.
+  @overlaps_ipv4 [
+    :overlaps_private,
+    :overlaps_loopback,
+    :overlaps_link_local,
+    :overlaps_documentation,
+    :overlaps_multicast,
+    :overlaps_reserved
+  ]
+
   import Defang.Helpers
 
   defp tags(text), do: hd(Defang.extract(text)).tags
@@ -196,7 +206,7 @@ defmodule Defang.Type.IPTest do
           {"64:ff9b::10.0.0.1", [:private]},
           {"64:ff9b::7f00:1", [:loopback]},
           {"64:ff9b::8.8.8.8", []},
-          {"64:ff9b:1::1", []},
+          {"64:ff9b:1::1", [:reserved]},
           {"::1:2", [:reserved]},
           {"::ffff:1", [:reserved]},
           {"2001:2::1", [:reserved]},
@@ -230,7 +240,7 @@ defmodule Defang.Type.IPTest do
     for {text, type, value, tags} <- [
           {"10.1.2.3/8", :ipv4_cidr, "10.0.0.0/8", [:private, :host_bits]},
           {"172.15.0.1/12", :ipv4_cidr, "172.0.0.0/12", [:host_bits]},
-          {"1.2.3.4/0", :ipv4_cidr, "0.0.0.0/0", [:host_bits]},
+          {"1.2.3.4/0", :ipv4_cidr, "0.0.0.0/0", @overlaps_ipv4 ++ [:host_bits]},
           {"2001:DB8::1/32", :ipv6_cidr, "2001:db8::/32", [:documentation, :host_bits]},
           {"10.0.0.0/8", :ipv4_cidr, "10.0.0.0/8", [:private]},
           {"2001:db8::/32", :ipv6_cidr, "2001:db8::/32", [:documentation]}
@@ -254,15 +264,23 @@ defmodule Defang.Type.IPTest do
     for {network, tags} <- [
           {"10.0.0.0/8", [:private]},
           {"10.1.0.0/16", [:private]},
-          {"10.0.0.0/7", []},
-          {"0.0.0.0/0", []},
-          {"0::/0", []},
-          {"0::/96", [:reserved]},
-          {"224.0.0.0/3", []},
+          {"10.0.0.0/7", [:overlaps_private]},
+          {"0.0.0.0/0", @overlaps_ipv4},
+          {"0::/0",
+           [
+             :overlaps_loopback,
+             :overlaps_reserved,
+             :overlaps_private,
+             :overlaps_link_local,
+             :overlaps_documentation,
+             :overlaps_multicast
+           ]},
+          {"0::/96", [:reserved, :overlaps_loopback, :overlaps_reserved]},
+          {"224.0.0.0/3", [:overlaps_multicast, :overlaps_reserved]},
           {"fe80::/10", [:link_local]},
-          {"fe80::/9", []},
-          {"64:ff9b::a00:0/104", [:private]},
-          {"64:ff9b::/64", []}
+          {"fe80::/9", [:reserved, :overlaps_link_local]},
+          {"64:ff9b::a00:0/104", [:reserved]},
+          {"64:ff9b::/64", [:reserved | @overlaps_ipv4]}
         ] do
       assert tags(network) == tags, network
     end
@@ -308,9 +326,11 @@ defmodule Defang.Type.IPTest do
     for {text, type, value, tags} <- [
           {"::ffff:1.2.3.0/120", :ipv4_cidr, "1.2.3.0/24", []},
           {"::ffff:1.2.3.4/120", :ipv4_cidr, "1.2.3.0/24", [:host_bits]},
-          {"::ffff:0:0/96", :ipv4_cidr, "0.0.0.0/0", []},
+          {"::ffff:0:0/96", :ipv4_cidr, "0.0.0.0/0", @overlaps_ipv4},
           {"::ffff:10.0.0.0/104", :ipv4_cidr, "10.0.0.0/8", [:private]},
-          {"::ffff:1.2.3.4/64", :ipv6_cidr, "::/64", [:host_bits]}
+          {"::ffff:1.2.3.4/64", :ipv6_cidr, "::/64",
+           [:reserved, :overlaps_loopback, :overlaps_reserved] ++
+             (@overlaps_ipv4 -- [:overlaps_loopback, :overlaps_reserved]) ++ [:host_bits]}
         ] do
       assert [%{type: ^type, value: ^value, tags: ^tags, raw: ^text}] = Defang.extract(text), text
     end
