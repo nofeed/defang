@@ -396,7 +396,8 @@ defmodule DefangTest do
       for {text, defanged} <- [
             {"::ffff:102:304-setup.sh", "[:][:]ffff[:]102[:]304-setup[.]sh"},
             {"::ffff:102:304a.exeevil.com", "[:][:]ffff[:]102[:]304a[.]exeevil[.]com"},
-            {"http://[::1]/::ffff:102:304", "hxxp://[::1]/[:][:]ffff[:]102[:]304"}
+            {"http://[::1]/::ffff:102:304", "hxxp://[::1]/[:][:]ffff[:]102[:]304"},
+            {"http://[::ffff:102:304]", "hxxp://[[:][:]ffff[:]102[:]304]"}
           ] do
         assert Defang.defang(text) == defanged
         assert Defang.refang(defanged) == text
@@ -435,6 +436,8 @@ defmodule DefangTest do
     test "covers names under unknown top-level domains" do
       for {text, defanged} <- [
             {"http://evil.zz/a", "hxxp://evil[.]zz/a"},
+            {"http://evil.com.zz/a", "hxxp://evil[.]com[.]zz/a"},
+            {"see http://evil.com.zz now", "see hxxp://evil[.]com.zz now"},
             {"see evil.com[.]zz now", "see evil[.]com[.]zz now"},
             {"bob[@]evil.zz", "bob[@]evil[.]zz"},
             {"h**p://evil.zz", "hxxp://evil[.]zz"},

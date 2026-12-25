@@ -27,7 +27,7 @@ defmodule Defang.Type.URL do
   """
   @spec parse_value(binary()) :: Type.parsed() | :error
   def parse_value(value) do
-    with [{0, {:url, url, size, extra}} | _] <- scan(value, &parse_form/2),
+    with [{0, {:url, url, size, extra}} | _] <- scan(value, &parse_form/3),
          nil <- extra[:confidence],
          rest = binary_part(value, size, byte_size(value) - size),
          # The rest is a path: it does not go on with the host or port.
@@ -45,7 +45,7 @@ defmodule Defang.Type.URL do
   # and the runtime may walk the whole stack for the stack trace. A frame there for
   # every URL would make the time quadratic.
   @impl true
-  def matches(text, defanged?), do: scan(text, &parse_host(&1, &2, defanged?))
+  def matches(text, defanged?), do: scan(text, &parse_host(&1, &2, &3, defanged?))
 
   defp scan(text, parse_host) do
     @regex
@@ -64,29 +64,33 @@ defmodule Defang.Type.URL do
   end
 
   # The URL, and the size of the text to skip. A host can be only the start of the
-  # labels, and then the URL ends there: "http://evil.com.Then/x".
+  # labels, and then the URL ends there: "http://evil.com.Then".
   defp parse([{start, length} | groups], text, parse_host) do
     [_scheme, _userinfo, {host_start, _size}, _port] = groups
     [scheme, userinfo, host, port] = for {at, size} <- groups, do: binary_part(text, at, size)
     # The final dot of a fully qualified name.
     host = String.replace_suffix(host, ".", "")
 
-    with {value, size, tags} <- parse_host.(host, host_start) do
+    rest = binary_part(text, start + length, byte_size(text) - start - length)
+    origin_port = origin_port(port)
+    # Here no space can be missing after the host.
+    goes_on? =
+      origin_port != :error and (port != "" or String.starts_with?(rest, ["/", "?", "#"]))
+
+    with {value, size, tags} <- parse_host.(host, host_start, goes_on?) do
       origin = "#{String.downcase(scheme, :ascii)}://#{userinfo}#{value}"
       extra = [tags: tags, host: value]
-      port = origin_port(port)
 
       cond do
         size < byte_size(host) ->
           size = byte_size(scheme) + 3 + byte_size(userinfo) + size
           {{:url, origin, size, [confidence: :low] ++ extra}, size}
 
-        port != :error ->
-          rest = binary_part(text, start + length, byte_size(text) - start - length)
+        origin_port != :error ->
           size = length + path_size(rest)
           url = text |> binary_part(start, size) |> trim()
           path = binary_part(url, byte_size(url), -max(byte_size(url) - length, 0))
-          {{:url, "#{origin}#{port}#{path}", byte_size(url), extra}, size}
+          {{:url, "#{origin}#{origin_port}#{path}", byte_size(url), extra}, size}
 
         true ->
           :error
@@ -133,13 +137,18 @@ defmodule Defang.Type.URL do
 
   # The host, how much of the text it takes, and the tags of an IP address. A domain in
   # a URL is not ambiguous.
-  defp parse_host("[" <> address = host, _start, _defanged?) do
+  defp parse_host("[" <> address = host, _start, _goes_on?, _defanged?) do
     with {value, tags} <- address |> String.trim_trailing("]") |> IP.host(),
          do: {"[#{value}]", byte_size(host), tags}
   end
 
-  defp parse_host(host, start, defanged?) do
-    with :error <- Domain.parse(host, &defanged?.(start + &1, start + &1 + 1, &2 - &1 - 1)),
+  defp parse_host(host, start, goes_on?, defanged?) do
+    unknown? = fn dot, size ->
+      (goes_on? and size == byte_size(host)) or
+        defanged?.(start + dot, start + dot + 1, size - dot - 1)
+    end
+
+    with :error <- Domain.parse(host, unknown?),
          [] <- IPv4.matches(host, defanged?) do
       case Domain.parse_value(host) do
         {:domain, value, size, tags: [:unknown_tld]} -> {value, size, [:unknown_tld]}
@@ -152,10 +161,10 @@ defmodule Defang.Type.URL do
     end
   end
 
-  defp parse_form(host, start) do
+  defp parse_form(host, start, goes_on?) do
     case Domain.parse_value(host) do
       {:domain, value, size, extra} -> {value, size, extra[:tags]}
-      :error -> parse_host(host, start, fn _at, _label, _size -> false end)
+      :error -> parse_host(host, start, goes_on?, fn _at, _label, _size -> false end)
     end
   end
 

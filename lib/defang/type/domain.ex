@@ -40,15 +40,22 @@ defmodule Defang.Type.Domain do
     @regex
     |> Regex.scan(text, return: :index)
     |> List.flatten()
-    |> Type.parse_all(text, fn candidate, before ->
-      start = byte_size(before)
+    |> Type.parse_all(text, &parse_in(&1, byte_size(&2), text, defanged?))
+  end
 
+  defp parse_in(candidate, start, text, defanged?) do
+    domain =
       parse(candidate, fn dot, size ->
         defanged?.(start + dot, start + dot + 1, size - dot - 1) and
-          not local_part?(text, start + size) and
-          not Enum.any?([candidate, binary_part(candidate, 0, size)], &other?/1)
+          not local_part?(text, start + size)
       end)
-    end)
+
+    with {:domain, name, size, [{:tags, [:unknown_tld]} | _]} <- domain,
+         true <- other?(name) or (size < byte_size(candidate) and other?(candidate)) do
+      parse(candidate, fn _dot, _size -> false end)
+    else
+      _not_another_type -> domain
+    end
   end
 
   # In "john[.]smith[@]evil[.]com", john.smith is not a domain.
@@ -106,13 +113,14 @@ defmodule Defang.Type.Domain do
   end
 
   # The number of labels, the size and the TLD. The labels are in reverse.
+  # No TLD has one letter, and checking that first is much faster than `unknown?`.
   defp longest([last, name | labels], count, size, unknown?) do
     tld = String.downcase(last, :ascii)
     dot = size - byte_size(last) - 1
 
     if size <= @max_name and
          (registrable?(name, tld) or
-            (unknown?(tld) and unknown?.(dot, size) and TLD.form?(tld))),
+            (byte_size(tld) > 1 and unknown?(tld) and unknown?.(dot, size) and TLD.form?(tld))),
        do: {count, size, tld},
        else: longest([name | labels], count - 1, dot, unknown?)
   end

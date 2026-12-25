@@ -102,12 +102,38 @@ defmodule Defang.Type.URLTest do
 
     for text <- ["http://localhost/x", "http://dc01/x", "http://evil.c0m/", "http://evil.z/"],
         do: assert(found(text) == [], text)
+  end
 
-    # A known domain that the host starts with comes first: a space can be missing.
-    assert [%{value: "http://evil.com", confidence: :low}] =
-             Defang.extract("http://evil.com.zz/a")
+  test "a host that starts with a known domain is whole only if the URL goes on" do
+    for {rest, normal} <- [
+          {"/a", "/a"},
+          {":8080/a", ":8080/a"},
+          {":8080", ":8080"},
+          {":/a", "/a"},
+          {"./a", "/a"},
+          {"?x", "?x"},
+          {"#x", "#x"}
+        ],
+        host <- ["evil.com.zz", "1.2.3.4.zz"] do
+      raw = "http://#{host}#{rest}"
+      value = "http://#{host}#{normal}"
 
-    assert found("http://1.2.3.4.zz/a") == [url: "http://1.2.3.4"]
+      assert [%{type: :url, value: ^value, raw: ^raw, tags: [:unknown_tld], confidence: :high}] =
+               Defang.extract(raw)
+    end
+
+    # A space can be missing.
+    for text <- [
+          "see http://evil.com.Then it ran",
+          "http://evil.com.zz",
+          "http://evil.com.zz.",
+          "(http://evil.com.zz)",
+          "http://evil.com.zz: x",
+          "http://evil.com.zz:99999/a"
+        ] do
+      assert [%{type: :url, value: "http://evil.com", confidence: :low, tags: []}] =
+               Defang.extract(text)
+    end
   end
 
   test "a URL inside an invalid one is found" do
@@ -143,8 +169,8 @@ defmodule Defang.Type.URLTest do
 
   test "what follows the host does not hide it" do
     for {text, value} <- [
-          {"http://evil.com.Then/a", "http://evil.com"},
-          {"http://bob@evil.com.badtld:80/a", "http://bob@evil.com"},
+          {"http://evil.com.Then", "http://evil.com"},
+          {"http://bob@evil.com.badtld", "http://bob@evil.com"},
           {"http://evil.com.x?http://a.com", "http://evil.com"}
         ] do
       assert [%{type: :url, value: ^value, start: 1} = match | _] = Defang.extract("(" <> text)

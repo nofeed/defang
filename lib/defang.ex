@@ -60,7 +60,8 @@ defmodule Defang do
       of the line, between commas and ASCII whitespace, must be one whole value of a
       requested type, as `normalise/1` reads it once refanged. Then each is a match, also a
       domain under a top-level domain that is not in the list, unless it is part of a longer
-      match, such as a URL with a comma. Defaults to `false`.
+      match, such as a URL with a comma. With `nested: true`, matches inside a word are also
+      returned, such as `evil.com` in `evil.com.zz`. Defaults to `false`.
 
   Raises `ArgumentError` if an option is not valid.
 

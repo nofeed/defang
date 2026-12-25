@@ -210,7 +210,9 @@ caller decides.
 - **Unknown top-level domains.** A domain under a top-level domain that is not in the list, such as
   `evil.zz` or `dc01.internal`, is found where the text tells that it is one, and is tagged
   `:unknown_tld`:
-  - as the host of a URL: `http://evil.zz/a`. A host of one label, such as `localhost`, is not read;
+  - as the host of a URL: `http://evil.zz/a`. A host of one label, such as `localhost`, is not read.
+    One that starts with a known domain is read whole only if a path, port, query or fragment
+    follows, as in `http://evil.com.zz/a`: in `http://evil.com.Then`, a space can be missing;
   - if the dot before the top-level domain is defanged: `evil[.]zz`, and `evil.com[.]zz` whole. A
     defanged dot further left is not enough: `evil[.]com.Then` gives `evil.com`. Neither is `\.`,
     which paths and regular expressions also have. Code that is written this way, such as
@@ -333,9 +335,9 @@ caller decides.
 | 1 MB of | `extract/1` | `defang/1` |
 |---|---|---|
 | prose, without indicators | 0.31 s | 0.14 s |
-| mixed text, with 17,928 indicators | 0.58 s | 0.77 s |
+| mixed text, with 17,928 indicators | 0.53 s | 0.72 s |
 | `a.b `, repeated: 250,000 invalid domains | 0.62 s | 0.39 s |
-| `hxxp://a.sh `, repeated: 83,333 URLs | 1.60 s | 2.24 s |
+| `hxxp://a.sh `, repeated: 83,333 URLs | 1.61 s | 2.48 s |
 | `/etc/a.sh `, repeated: Unix paths | 1.33 s | 0.98 s |
 | `C:\a\b.exe `, repeated: Windows paths | 1.16 s | 0.27 s |
 | `Mozilla/5.0 (`, repeated: comments that never close | 0.69 s | 0.22 s |
