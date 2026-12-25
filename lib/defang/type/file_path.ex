@@ -8,15 +8,25 @@ defmodule Defang.Type.FilePath do
   @roots ~w(bin boot dev etc home lib lib64 media mnt opt private proc root run sbin srv sys
             tmp usr var Applications Library System Users Volumes)
 
+  @hive "(?i:HKEY_(?:LOCAL_MACHINE|CURRENT_USER|CLASSES_ROOT|USERS|CURRENT_CONFIG)" <>
+          "|HK(?:LM|CU|CR|U|CC))"
+
+  @separator ~S"\\{1,2}"
+  @part ~S{[^\s\\/:*?"<>|,;'\[\]]++}
+  @word "(?!%|#{@hive}(?![A-Za-z0-9_]))#{@part}"
+  @components "(?=#{@separator}#{@part})(?>#{@separator}#{@part}(?: #{@word})*+(?=#{@separator}))*+" <>
+                "(?:#{@separator}#{@part})?"
+
+  @windows ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:[A-Za-z]:|(?<!\\)\\\\(?:\\\\)?[A-Za-z0-9._$-]++|%[A-Za-z_][A-Za-z0-9_()]{0,63}+%)#{@components}/E
+
+  @unix ~r/(?<![A-Za-z0-9_.~:\/\\%-])(?:~(?:\/[A-Za-z0-9._+@%~-]++)++|(?:\/[A-Za-z0-9._+@%~-]++){2,}+)/E
+
   @impl true
   def types, do: [:windows_path, :unix_path]
 
   @doc "The regular expression of a registry hive, by its name or its abbreviation."
   @spec hive() :: String.t()
-  def hive,
-    do:
-      "(?i:HKEY_(?:LOCAL_MACHINE|CURRENT_USER|CLASSES_ROOT|USERS|CURRENT_CONFIG)" <>
-        "|HK(?:LM|CU|CR|U|CC))"
+  def hive, do: @hive
 
   @doc """
   The regular expression of what follows the start of a Windows path or registry key:
@@ -28,14 +38,7 @@ defmodule Defang.Type.FilePath do
   Each component is matched once, so the time stays linear.
   """
   @spec components() :: String.t()
-  def components do
-    separator = ~S"\\{1,2}"
-    part = ~S{[^\s\\/:*?"<>|,;'\[\]]++}
-    word = "(?!%|#{hive()}(?![A-Za-z0-9_]))#{part}"
-
-    "(?=#{separator}#{part})(?>#{separator}#{part}(?: #{word})*+(?=#{separator}))*+" <>
-      "(?:#{separator}#{part})?"
-  end
+  def components, do: @components
 
   @doc """
   `text` with a line break for each byte that is not valid UTF-8 and for each byte of a
@@ -103,19 +106,11 @@ defmodule Defang.Type.FilePath do
   defp unbalanced?(path),
     do: length(:binary.matches(path, "(")) < length(:binary.matches(path, ")"))
 
-  # A drive, a network share or an environment variable, then components. Unix paths
-  # start with a slash and have two components at least, or start with ~/.
   @impl true
-  def matches(text) do
-    windows =
-      ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:[A-Za-z]:|(?<!\\)\\\\(?:\\\\)?[A-Za-z0-9._$-]++|%[A-Za-z_][A-Za-z0-9_()]{0,63}+%)#{components()}/
-
-    unix =
-      ~r/(?<![A-Za-z0-9_.~:\/\\%-])(?:~(?:\/[A-Za-z0-9._+@%~-]++)++|(?:\/[A-Za-z0-9._+@%~-]++){2,}+)/
-
+  def matches(text, _defanged?) do
     blanked = blank(text)
 
-    for {regex, parser} <- [{windows, &windows/1}, {unix, &unix/1}],
+    for {regex, parser} <- [{@windows, &windows/1}, {@unix, &unix/1}],
         found <-
           regex
           |> Regex.scan(blanked, return: :index)

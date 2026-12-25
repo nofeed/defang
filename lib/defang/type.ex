@@ -23,8 +23,14 @@ defmodule Defang.Type do
   @doc "The types that `c:matches/1` returns."
   @callback types() :: [Match.type()]
 
+  @typedoc """
+  Whether the character at the first position was defanged, so that the label at the second,
+  of the given size, is a top-level domain even if it is not in the list.
+  """
+  @type defanged? :: (non_neg_integer(), non_neg_integer(), pos_integer() -> boolean())
+
   @doc "Finds the indicators in a text. They may overlap."
-  @callback matches(text :: binary()) :: [found()]
+  @callback matches(text :: binary(), defanged?()) :: [found()]
 
   @doc """
   Parses the candidates at `spans`, leaving out the ones that are not valid. The parser

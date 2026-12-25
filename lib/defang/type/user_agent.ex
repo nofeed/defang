@@ -7,21 +7,23 @@ defmodule Defang.Type.UserAgent do
   # Protocols written like products: HTTP/1.1, and ports: TCP/443.
   @protocols ~w(http https rtsp sip spdy ssl tls tcp udp icmp)
 
-  @impl true
-  def types, do: [:user_agent]
-
   # Products with versions, such as Chrome/120.0.0.0, and comments in brackets, one space
   # apart. A name can come before a product: Mobile Safari/604.1. A comment is not
   # nested and closes, or the user agent ends before it. Mozilla starts another one. It
   # holds printable ASCII, as user agents do: no tabs, line breaks or other spaces.
+  product = "[A-Za-z][A-Za-z0-9_-]{1,63}+\\/[0-9][A-Za-z0-9._+-]{0,63}+"
+
+  item =
+    "(?>\\([\\x20-\\x27\\x2a-\\x7e]{1,511}+\\)|(?:[A-Z][a-z]{1,31}+ )?(?!Mozilla\\/)#{product})"
+
+  @regex ~r/(?<![A-Za-z0-9_.\/\\-])#{product}(?: #{item})*+(?![A-Za-z0-9_])/E
+
   @impl true
-  def matches(text) do
-    product = "[A-Za-z][A-Za-z0-9_-]{1,63}+\\/[0-9][A-Za-z0-9._+-]{0,63}+"
+  def types, do: [:user_agent]
 
-    item =
-      "(?>\\([\\x20-\\x27\\x2a-\\x7e]{1,511}+\\)|(?:[A-Z][a-z]{1,31}+ )?(?!Mozilla\\/)#{product})"
-
-    ~r/(?<![A-Za-z0-9_.\/\\-])#{product}(?: #{item})*+(?![A-Za-z0-9_])/
+  @impl true
+  def matches(text, _defanged?) do
+    @regex
     |> Regex.scan(text, return: :index)
     |> List.flatten()
     |> Type.parse_all(text, &parse/2)

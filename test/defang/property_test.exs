@@ -313,19 +313,24 @@ defmodule Defang.PropertyTest do
   end
 
   defp defang_in_two_passes(text) do
-    for refang <- [true, false], reduce: text do
-      text ->
-        for match <- text |> escaped_matches(refang) |> Enum.reverse(), reduce: text do
-          text ->
-            raw = escaped(match)
-            stop = match.start + match.length
-            rest = binary_part(text, stop, byte_size(text) - stop)
-            binary_part(text, 0, match.start) <> raw <> rest
-        end
-    end
+    text
+    |> escape_matches(true)
+    |> escape_matches(false)
     |> String.replace(
       ~r/((?<![A-Za-z0-9])|(?<=\\[nrt]|\\u[0-9A-Fa-f]{4}))(https?|ftp)(?=:\\?\/\\?\/)/i,
       &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
     )
+    # Without its scheme, a URL no longer hides the address in it: "http://[::ffff:102:304]".
+    |> escape_matches(false)
+  end
+
+  defp escape_matches(text, refang) do
+    for match <- text |> escaped_matches(refang) |> Enum.reverse(), reduce: text do
+      text ->
+        raw = escaped(match)
+        stop = match.start + match.length
+        rest = binary_part(text, stop, byte_size(text) - stop)
+        binary_part(text, 0, match.start) <> raw <> rest
+    end
   end
 end

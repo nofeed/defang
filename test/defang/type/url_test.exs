@@ -86,15 +86,67 @@ defmodule Defang.Type.URLTest do
     assert found(text, types: [:domain]) == [domain: "archive.org", domain: "evil.com"]
   end
 
+  test "the host can be under any top-level domain, and is tagged :unknown_tld" do
+    for {text, value} <- [
+          {"http://evil.zz/a.com", "http://evil.zz/a.com"},
+          {"hxxp://evil[.]zz/a.com", "http://evil.zz/a.com"},
+          {"http://dc01.internal:8080/x", "http://dc01.internal:8080/x"},
+          {"(see http://Evil.ZZ.)", "http://evil.zz"},
+          {"http://evil.zz/a,8.8.8.8", "http://evil.zz/a,8.8.8.8"},
+          {"http://u@evil.zz/", "http://u@evil.zz/"},
+          {"hxxp://evil[.]com[.]zz/a", "http://evil.com.zz/a"}
+        ] do
+      assert [%{type: :url, value: ^value, tags: [:unknown_tld], confidence: :high}] =
+               Defang.extract(text)
+    end
+
+    for text <- ["http://localhost/x", "http://dc01/x", "http://evil.c0m/", "http://evil.z/"],
+        do: assert(found(text) == [], text)
+  end
+
+  test "a host that starts with a known domain is whole only if the URL goes on" do
+    for {rest, normal} <- [
+          {"/a", "/a"},
+          {":8080/a", ":8080/a"},
+          {":8080", ":8080"},
+          {":/a", "/a"},
+          {"./a", "/a"},
+          {"?x", "?x"},
+          {"#x", "#x"}
+        ],
+        host <- ["evil.com.zz", "1.2.3.4.zz"] do
+      raw = "http://#{host}#{rest}"
+      value = "http://#{host}#{normal}"
+
+      assert [%{type: :url, value: ^value, raw: ^raw, tags: [:unknown_tld], confidence: :high}] =
+               Defang.extract(raw)
+    end
+
+    # A space can be missing.
+    for text <- [
+          "see http://evil.com.Then it ran",
+          "http://evil.com.zz",
+          "http://evil.com.zz.",
+          "(http://evil.com.zz)",
+          "http://evil.com.zz: x",
+          "http://evil.com.zz:99999/a"
+        ] do
+      assert [%{type: :url, value: "http://evil.com", confidence: :low, tags: []}] =
+               Defang.extract(text)
+    end
+  end
+
   test "a URL inside an invalid one is found" do
-    assert found("http://proxy.local/http://evil.com/a") == [url: "http://evil.com/a"]
+    assert found("http://proxy/http://evil.com/a") == [url: "http://evil.com/a"]
+
+    text = "http://proxy.local/http://evil.com/a"
+    assert found(text) == [url: text]
   end
 
   test "what is not a URL" do
     for text <- [
           "http://",
           "http://localhost/",
-          "http://evil.notatld/",
           "xhttp://1.2.3",
           "http://[::g]/",
           "http://[1::2::3]/",
@@ -102,6 +154,8 @@ defmodule Defang.Type.URLTest do
         ] do
       assert found(text) == [], text
     end
+
+    assert found("http://evil.notatld/") == [url: "http://evil.notatld/"]
 
     # The at sign is encoded, so the host is not good.com.
     assert found("http://good.com%40evil.com/") == [domain: "good.com"]
@@ -115,8 +169,8 @@ defmodule Defang.Type.URLTest do
 
   test "what follows the host does not hide it" do
     for {text, value} <- [
-          {"http://evil.com.Then/a", "http://evil.com"},
-          {"http://bob@evil.com.badtld:80/a", "http://bob@evil.com"},
+          {"http://evil.com.Then", "http://evil.com"},
+          {"http://bob@evil.com.badtld", "http://bob@evil.com"},
           {"http://evil.com.x?http://a.com", "http://evil.com"}
         ] do
       assert [%{type: :url, value: ^value, start: 1} = match | _] = Defang.extract("(" <> text)

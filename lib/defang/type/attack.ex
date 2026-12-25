@@ -13,7 +13,7 @@ defmodule Defang.Type.Attack do
   # Techniques (T1059, T1059.001), tactics (TA0001), groups (G0007), software (S0154)
   # and mitigations (M1036), in upper case. The first digit is 0 or 1 in all of them.
   @impl true
-  def matches(text) do
+  def matches(text, _defanged?) do
     ~r/(?<![A-Za-z0-9_.-])(?:TA0[01][0-9]{2}|T[01][0-9]{3}(?:\.[0-9]{3})?|[GSM][01][0-9]{3})(?![A-Za-z0-9_]|\.[0-9])/
     |> Regex.scan(text, return: :index)
     |> List.flatten()

@@ -47,7 +47,11 @@ defmodule Defang.RefangTest do
           {"hxtp", "http"},
           {"htxps", "https"},
           {"fxp", "ftp"},
-          {"FXP", "FTP"}
+          {"FXP", "FTP"},
+          {"h**p", "http"},
+          {"h**ps", "https"},
+          {"H**P", "HTTP"},
+          {"H**ps", "HTTps"}
         ],
         separator <- ["://", "[://]", "[:]//", ":[//]", "[:][//]", ":[/][/]"] do
       text = "#{scheme}#{separator}evil.com/a"
@@ -120,6 +124,7 @@ defmodule Defang.RefangTest do
           "fxp.evil.com hxxp.com hxxps.com",
           "http://evil.com/3HXTPs6/hxxp/9fxp:",
           "list[0], f(x), {a, b}",
+          "h**p, h**p:8080, 2**p://x",
           "Ends here [1].",
           "你好。世界。",
           "👩‍💻 می‌خواهم",

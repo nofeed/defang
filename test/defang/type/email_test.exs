@@ -32,6 +32,20 @@ defmodule Defang.Type.EmailTest do
              Defang.extract("see bob@EVIL.com.Then")
   end
 
+  test "a defanged dot or at sign tells that it is an address under an unknown TLD" do
+    for text <- ["mail bob[@]evil[.]zz", "bob[@]evil.zz", "bob@evil[.]zz", "bob (at) evil.zz"] do
+      assert [%{type: :email, value: "bob@evil.zz", tags: [:unknown_tld], confidence: :high}] =
+               Defang.extract(text)
+    end
+
+    assert found("bob@evil.com[.]zz") == [email: "bob@evil.com.zz"]
+    assert found("bob@evil.zz") == []
+
+    # The at sign does not tell where the address ends.
+    assert [%{value: "bob@evil.com", confidence: :low}] =
+             Defang.extract("bob[@]evil[.]com.Then he")
+  end
+
   test "the longest local part" do
     assert found(String.duplicate("a", 64) <> "@evil.com") ==
              [email: String.duplicate("a", 64) <> "@evil.com"]

@@ -120,11 +120,16 @@ defmodule Defang.Refang do
     scan(rest, :binary.last(replacement), at + size, out, [edit | edits])
   end
 
-  # hxxp, hXXp, hxtp, htxp, with or without an s
+  # hxxp, hXXp, hxtp, htxp and h**p, with or without an s
   defp scheme(<<h, a, b, p, rest::binary>>)
        when h in ~c"hH" and is_t_or_x(a) and is_t_or_x(b) and p in ~c"pP" and
               (a in ~c"xX" or b in ~c"xX"),
        do: if(scheme_end?(rest), do: {<<h, to_t(a), to_t(b), p>>, rest}, else: :error)
+
+  defp scheme(<<h, "**", p, rest::binary>>) when h in ~c"hH" and p in ~c"pP" do
+    t = if h == ?H, do: ?T, else: ?t
+    if scheme_end?(rest), do: {<<h, t, t, p>>, rest}, else: :error
+  end
 
   defp scheme(<<f, x, p, rest::binary>>) when f in ~c"fF" and x in ~c"xX" and p in ~c"pP",
     do: if(scheme_end?(rest), do: {<<f, to_t(x), p>>, rest}, else: :error)

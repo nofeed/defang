@@ -14,7 +14,8 @@ defmodule DefangTest do
             [types: [:onion]],
             [types: :ipv4],
             [refang: nil],
-            [nested: "yes"]
+            [nested: "yes"],
+            [lists: nil]
           ] do
         assert_raise ArgumentError, fn -> Defang.extract("", opts) end
       end
@@ -395,7 +396,8 @@ defmodule DefangTest do
       for {text, defanged} <- [
             {"::ffff:102:304-setup.sh", "[:][:]ffff[:]102[:]304-setup[.]sh"},
             {"::ffff:102:304a.exeevil.com", "[:][:]ffff[:]102[:]304a[.]exeevil[.]com"},
-            {"http://[::1]/::ffff:102:304", "hxxp://[::1]/[:][:]ffff[:]102[:]304"}
+            {"http://[::1]/::ffff:102:304", "hxxp://[::1]/[:][:]ffff[:]102[:]304"},
+            {"http://[::ffff:102:304]", "hxxp://[[:][:]ffff[:]102[:]304]"}
           ] do
         assert Defang.defang(text) == defanged
         assert Defang.refang(defanged) == text
@@ -429,6 +431,36 @@ defmodule DefangTest do
 
       # Refanging glues words without removing anything: hxxp.1.2.3.4 is one name.
       assert Defang.defang("hxxp[.]1.2.3.4") == "hxxp[.]1[.]2[.]3[.]4"
+    end
+
+    test "covers names under unknown top-level domains" do
+      for {text, defanged} <- [
+            {"http://evil.zz/a", "hxxp://evil[.]zz/a"},
+            {"http://evil.com.zz/a", "hxxp://evil[.]com[.]zz/a"},
+            {"see http://evil.com.zz now", "see hxxp://evil[.]com.zz now"},
+            {"see evil.com[.]zz now", "see evil[.]com[.]zz now"},
+            {"bob[@]evil.zz", "bob[@]evil[.]zz"},
+            {"h**p://evil.zz", "hxxp://evil[.]zz"},
+            # Its host is only a name by the scheme, and only as the text is.
+            {"http://a.exe[.]fe80::1", "hxxp://a[.]exe[.]fe80::1"},
+            {"evil.zz, evil\\.zz", "evil.zz, evil\\.zz"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.defang(defanged) == defanged
+        assert Defang.refang(defanged) == Defang.refang(text)
+      end
+    end
+
+    test "is the same when called again, with characters that refanging cleans up" do
+      for text <- [
+            "1a::ffff:1.2.3.4@setup.sh\u200Bhttp",
+            "1a::ffff:1.2.3.4@setup.sh\u200B1.2.3.4。hxxps://",
+            "http。com[dot]http"
+          ] do
+        defanged = Defang.defang(text)
+        assert Defang.defang(defanged) == defanged, text
+        assert Defang.refang(defanged) == Defang.refang(text), text
+      end
     end
 
     test "completes and normalises what was already defanged" do

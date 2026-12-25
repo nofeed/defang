@@ -15,9 +15,10 @@ defmodule Defang do
   alias Defang.{Chars, IP, Match, Refang, Type}
 
   # The types that `defang/1` changes.
-  @network [Type.URL, Type.Email, Type.Domain, Type.IPv4, Type.IPv6]
+  @network [Type.IPv4, Type.IPv6, Type.Domain, Type.URL, Type.Email]
   # The types that can hold network addresses, which `defang/2` defangs inside them.
   @artifacts [Type.FileName, Type.FilePath, Type.RegistryKey, Type.UserAgent]
+  # `normalise/1` gives a value that is more than one the first of these.
   @modules @network ++
              [Type.Hash, Type.CVE, Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero] ++
              @artifacts
@@ -29,32 +30,17 @@ defmodule Defang do
   @network_types @network |> Enum.flat_map(& &1.types()) |> Enum.uniq()
   @artifact_types Enum.flat_map(@artifacts, & &1.types())
 
-  # The order in which `normalise/1` tries the types, for a value that is more than one.
-  @order [:ipv4, :ipv6, :ipv4_cidr, :ipv6_cidr, :domain, :url, :email, :md5, :sha1, :sha256] ++
-           [:sha512, :cve, :mitre_attack, :asn, :mac, :bitcoin, :monero, :file_name] ++
-           [:windows_path, :unix_path, :registry_key, :user_agent]
-
   @ip_types [:ipv4, :ipv4_cidr, :ipv6, :ipv6_cidr]
 
   # The longest value that `normalise` reads. Values come from feeds, and so from anyone;
   # no indicator is this long.
   @max_value 4_096
 
-  # The parsers of values alone, that `normalise` tries after those of `extract/2`.
-  @alone %{
-    ipv4: Type.IPv4,
-    ipv4_cidr: Type.IPv4,
-    ipv6: Type.IPv6,
-    ipv6_cidr: Type.IPv6,
-    url: Type.URL,
-    email: Type.Email,
-    domain: Type.Domain
-  }
-
   @type option ::
           {:types, [Match.type()]}
           | {:refang, boolean()}
           | {:nested, boolean()}
+          | {:lists, boolean()}
 
   # Escape sequences of JSON strings, such as \n and \u201c, which separate words.
   @escape ~S"\\[nrt]|\\u[0-9A-Fa-f]{4}"
@@ -70,6 +56,12 @@ defmodule Defang do
     * `:nested` - whether to also return indicators inside longer ones, such as
       the domain of a URL. Defaults to `false`, which returns only the longest
       of the requested types.
+    * `:lists` - whether to read a line that is only a list of values as such. Each word
+      of the line, between commas and ASCII whitespace, must be one whole value of a
+      requested type, as `normalise/1` reads it once refanged. Then each is a match, also a
+      domain under a top-level domain that is not in the list, unless it is part of a longer
+      match, such as a URL with a comma. With `nested: true`, matches inside a word are also
+      returned, such as `evil.com` in `evil.com.zz`. Defaults to `false`.
 
   Raises `ArgumentError` if an option is not valid.
 
@@ -87,6 +79,10 @@ defmodule Defang do
       [{"http://10.0.0.1/a", [:private]}, {"10.0.0.1", [:private]}]
       iex> for match <- Defang.extract(text, types: [:ipv4]), do: match.value
       ["10.0.0.1"]
+
+      iex> text = "evil.zz, 8.8.8.8\\nsee foo.zz"
+      iex> for match <- Defang.extract(text, lists: true), do: {match.value, match.tags}
+      [{"evil.zz", [:unknown_tld]}, {"8.8.8.8", []}]
   """
   @spec extract(binary(), [option()]) :: [Match.t()]
   def extract(text, opts \\ []) when is_binary(text) do
@@ -96,10 +92,40 @@ defmodule Defang do
     needed = if :domain in opts[:types], do: [:url | opts[:types]], else: opts[:types]
     modules = Enum.filter(@modules, fn module -> Enum.any?(module.types(), &(&1 in needed)) end)
 
-    text
-    |> find(source, modules)
-    |> Enum.filter(&(&1.type in opts[:types]))
-    |> select(opts[:nested])
+    matches = text |> find(source, modules) |> Enum.filter(&(&1.type in opts[:types]))
+    listed = if opts[:lists], do: listed(text, source, matches, opts[:types]), else: []
+
+    (matches ++ listed) |> Enum.sort_by(&{&1.start, -&1.length}) |> select(opts[:nested])
+  end
+
+  defp listed(text, source, matches, types) do
+    whole = MapSet.new(matches, &{&1.start, &1.length})
+
+    for [{line, size}] <- Regex.scan(~r/[^\n]++/, source.text, return: :index),
+        words = Regex.scan(~r/[^\s,]++/, binary_part(source.text, line, size), return: :index),
+        match <- list(words, line, {text, source, whole, types}),
+        do: match
+  end
+
+  # Stops at the first word that is not a value, so prose costs one word a line. A value
+  # without a dot or a colon is already a match, and checking for them is much faster than
+  # `normalise/1`.
+  defp list(words, line, {text, source, whole, types}) do
+    Enum.reduce_while(words, [], fn [{start, length}], found ->
+      start = line + start
+      word = binary_part(source.text, start, length)
+      {at, size, _defanged} = Refang.locate(source, start, length)
+
+      with false <- {at, size} in whole,
+           true <- String.contains?(word, [".", ":"]),
+           {:ok, type, value, tags} <- normalise(word),
+           true <- type in types do
+        {:cont, [match(text, source, start, {type, value, length, tags: tags}) | found]}
+      else
+        true -> {:cont, found}
+        _no_value -> {:halt, []}
+      end
+    end)
   end
 
   # Every match of the modules, also those inside others. `source` is the text,
@@ -110,36 +136,48 @@ defmodule Defang do
     blank = &String.duplicate("\n", byte_size(&1))
     words = Regex.replace(~r/(?<!\\)(?:#{@escape})/, source.text, blank)
 
+    # A backslash before a dot is also how paths and regular expressions are written:
+    # C:\Users\nick\.ssh. A label that is shorter refanged had a zero-width character in
+    # it, which can be all that is between two words.
+    defanged? = fn at, label, size ->
+      {start, length, defanged} = Refang.locate(source, at, 1)
+
+      defanged and binary_part(text, start, length) != "\\." and
+        match?({_start, ^size, _defanged}, Refang.locate(source, label, size))
+    end
+
     matches =
       for module <- modules,
-          {start, {type, value, length, extra}} <-
-            module.matches(if module in @raw, do: source.text, else: words),
-          not Chars.glued?(words, start, length) do
-        {start, length, defanged} = Refang.locate(source, start, length)
-
-        match = %Match{
-          type: type,
-          value: value,
-          raw: binary_part(text, start, length),
-          start: start,
-          length: length,
-          defanged: defanged,
-          confidence: Keyword.get(extra, :confidence, :high),
-          tags: Keyword.get(extra, :tags, [])
-        }
-
-        {match, extra[:host]}
-      end
+          {start, {_type, _value, length, extra} = parsed} <-
+            module.matches(if(module in @raw, do: source.text, else: words), defanged?),
+          not Chars.glued?(words, start, length),
+          do: {match(text, source, start, parsed), extra[:host]}
 
     matches
     |> Enum.sort_by(fn {match, _host} -> {match.start, -match.length} end)
     |> resolve_ambiguous({0, nil})
   end
 
-  defp validate!(opts) do
-    opts = Keyword.validate!(opts, types: @types, refang: true, nested: false)
+  # `start` and the length are positions in the refanged text.
+  defp match(text, source, start, {type, value, length, extra}) do
+    {start, length, defanged} = Refang.locate(source, start, length)
 
-    for key <- [:refang, :nested], not is_boolean(opts[key]) do
+    %Match{
+      type: type,
+      value: value,
+      raw: binary_part(text, start, length),
+      start: start,
+      length: length,
+      defanged: defanged,
+      confidence: Keyword.get(extra, :confidence, :high),
+      tags: Keyword.get(extra, :tags, [])
+    }
+  end
+
+  defp validate!(opts) do
+    opts = Keyword.validate!(opts, types: @types, refang: true, nested: false, lists: false)
+
+    for key <- [:refang, :nested, :lists], not is_boolean(opts[key]) do
       raise ArgumentError, "expected #{inspect(key)} to be a boolean, got: #{inspect(opts[key])}"
     end
 
@@ -275,9 +313,14 @@ defmodule Defang do
   @spec normalise(Match.type(), binary()) ::
           {:ok, Match.type(), String.t(), [Match.tag()]} | {:error, :invalid}
   def normalise(type, value) do
-    case known(type, value) || alone(type, value) do
+    modules = Enum.filter(@modules, &(type in &1.types()))
+
+    # The type changes only as in `extract/2`: IPv4-mapped addresses are IPv4.
+    type? = &(&1 == type or {type, &1} in [ipv6: :ipv4, ipv6_cidr: :ipv4_cidr])
+
+    case parse(modules, value, type?) do
       {:ok, type, normal, tags} -> {:ok, type, normal, List.delete(tags, :ambiguous)}
-      nil -> {:error, :invalid}
+      error -> error
     end
   end
 
@@ -302,11 +345,7 @@ defmodule Defang do
   """
   @spec normalise(binary()) ::
           {:ok, Match.type(), String.t(), [Match.tag()]} | {:error, :invalid}
-  def normalise(value),
-    do:
-      Enum.find_value(@order, &known(&1, value)) ||
-        Enum.find_value([:ipv4_cidr, :ipv6, :ipv6_cidr, :url, :email, :domain], &alone(&1, value)) ||
-        {:error, :invalid}
+  def normalise(value), do: parse(@modules, value, fn _type -> true end)
 
   @doc """
   Normalises an address with a port, as feeds give them: `1.2.3.4:80`, or
@@ -339,37 +378,38 @@ defmodule Defang do
     end
   end
 
-  # One match of the type's module that takes all of the value.
-  defp known(type, value) when type in @types and is_binary(value) do
-    size = byte_size(value)
+  # A domain by its form only comes last: `report.pdf` is a file name first.
+  defp parse(modules, value, type?) when is_binary(value) do
+    parsed =
+      if clean?(value),
+        do: first(modules, &whole(&1, value), type?) || first(modules, &alone(&1, value), type?)
 
-    if clean?(value) do
-      for(
-        module <- @modules,
-        type in module.types(),
-        {0, {_found, _normal, ^size, _extra} = parsed} <- module.matches(value),
-        do: parsed
-      )
-      |> Enum.find_value(&result(type, &1))
+    case parsed do
+      {type, normal, _size, extra} -> {:ok, type, normal, Keyword.get(extra, :tags, [])}
+      nil -> {:error, :invalid}
     end
   end
 
-  defp known(_type, _value), do: nil
+  defp parse(_modules, _value, _type?), do: {:error, :invalid}
+
+  defp first(modules, read, type?),
+    do: Enum.find_value(modules, fn module -> Enum.find(read.(module), &type?.(elem(&1, 0))) end)
+
+  defp whole(module, value) do
+    size = byte_size(value)
+
+    for {0, {_type, _normal, ^size, _extra} = parsed} <-
+          module.matches(value, fn _at, _label, _size -> false end),
+        do: parsed
+  end
 
   # What only a value alone can be: a prefix length with leading zeros, an IPv6 address
   # without digits, which in a text is more likely code, a URL or email address with
   # characters that end one in a text, and a domain by its form only.
-  defp alone(type, value) when is_map_key(@alone, type) and is_binary(value),
-    do: if(clean?(value), do: result(type, @alone[type].parse_value(value)))
+  defp alone(module, value) when module in @network,
+    do: for({_, _, _, _} = parsed <- [module.parse_value(value)], do: parsed)
 
-  defp alone(_type, _value), do: nil
-
-  # The type changes only as in `extract/2`: IPv4-mapped addresses are IPv4.
-  defp result(type, {found, normal, _size, extra})
-       when found == type or {type, found} in [ipv6: :ipv4, ipv6_cidr: :ipv4_cidr],
-       do: {:ok, found, normal, Keyword.get(extra, :tags, [])}
-
-  defp result(_type, _parsed), do: nil
+  defp alone(_module, _value), do: []
 
   # No control or format characters, and no whitespace but the plain space, which only the
   # parsers of user agents, Windows paths, registry keys and ASNs take, one at a time and inside.
@@ -459,26 +499,33 @@ defmodule Defang do
   @spec defang(binary()) :: binary()
   def defang(text) when is_binary(text) do
     source = Refang.refang(text)
+    escaped = escape(text, source)
+    hxxp = hxxp(escaped)
 
-    case pass(text, source) do
-      # Read as it is, the text is the same, so nothing is hidden.
-      ^text when source.edits == [] -> text
-      escaped -> settle(escaped)
+    # Read as it is, the text is the same, so nothing is hidden.
+    if source.edits == [] and hxxp == text do
+      text
+    else
+      settled = settle(escaped)
+
+      # What was hidden can be part of a longer name once refanged: in "a@setup.sh。zz",
+      # the at sign that is now defanged tells that all of it is an address.
+      if settled in [text, hxxp], do: settled, else: defang(settled)
     end
   end
 
   # Escaping can show what was hidden: without a zero-width space after it, a domain can
   # be glued to the next word, "::ffff:102:304-setup.sh" is a domain once the address
   # before it is escaped, and the path of "hxxp://[::1]/::ffff:102:304" is no longer
-  # part of a URL. A pass only escapes, so this ends.
+  # part of a URL. Schemes come last, since a host such as evil.zz is only found after one.
+  # Each step only escapes, so this ends.
   defp settle(text) do
-    case pass(text, Refang.identity(text)) do
-      ^text -> text
-      escaped -> settle(escaped)
+    with ^text <- escape(text, Refang.identity(text)), ^text <- hxxp(text) do
+      text
+    else
+      changed -> settle(changed)
     end
   end
-
-  defp pass(text, source), do: text |> escape(source) |> hxxp()
 
   @doc """
   Defangs one value of a known type, such as a value that `extract/2` returned before

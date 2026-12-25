@@ -278,8 +278,9 @@ defmodule Defang.NormaliseTest do
       assert Defang.normalise(type, value) == {:error, :invalid}, value
     end
 
-    # A text is read as before.
-    assert Defang.extract("mail bob@evil.zz at http://evil.zz/") == []
+    # In a text, only the scheme tells that a name under an unknown top-level domain is one.
+    assert [%{type: :url, value: "http://evil.zz/"}] =
+             Defang.extract("mail bob@evil.zz at http://evil.zz/")
   end
 
   test "a value of more than 4,096 bytes is invalid before it is read" do
@@ -319,6 +320,129 @@ defmodule Defang.NormaliseTest do
 
     for value <- ["a-b.org..", ".", "a-b..org"] do
       assert Defang.normalise(:domain, value) == {:error, :invalid}, value
+    end
+  end
+
+  # One of the ways to write the groups of an IPv6 address: any run of zeros as "::", zeros
+  # before a group, capitals, and the last two groups as IPv4.
+  defp spelling(groups) do
+    runs =
+      for start <- 0..7,
+          stop <- start..7,
+          Enum.all?(Enum.slice(groups, start..stop), &(&1 == 0)),
+          do: {start, stop}
+
+    gen all run <- member_of([nil | runs]),
+            dotted? <- boolean(),
+            widths <- list_of(integer(1..4), length: 8),
+            up? <- boolean() do
+      written =
+        for {group, width} <- Enum.zip(groups, widths),
+            do: group |> Integer.to_string(16) |> String.pad_leading(width, "0")
+
+      [high, low] = Enum.take(groups, -2)
+      ipv4 = "#{high >>> 8}.#{high &&& 255}.#{low >>> 8}.#{low &&& 255}"
+
+      text =
+        case run do
+          nil when dotted? ->
+            Enum.join(Enum.take(written, 6) ++ [ipv4], ":")
+
+          nil ->
+            Enum.join(written, ":")
+
+          {start, stop} when dotted? and stop < 6 ->
+            compressed(Enum.take(written, 6) ++ [ipv4], start, stop)
+
+          {start, stop} ->
+            compressed(written, start, stop)
+        end
+
+      if up?, do: String.upcase(text), else: String.downcase(text)
+    end
+  end
+
+  defp compressed(parts, start, stop),
+    do:
+      Enum.join(Enum.take(parts, start), ":") <>
+        "::" <> Enum.join(Enum.drop(parts, stop + 1), ":")
+
+  # RFC 5952: the first of the longest runs of two zeros or more is "::".
+  defp canonical(groups) do
+    parts = Enum.map(groups, &(&1 |> Integer.to_string(16) |> String.downcase()))
+
+    runs =
+      for size <- 8..2//-1,
+          start <- 0..(8 - size),
+          Enum.slice(groups, start, size) |> Enum.all?(&(&1 == 0)),
+          do: {start, start + size - 1}
+
+    case runs do
+      [] -> Enum.join(parts, ":")
+      [{start, stop} | _] -> compressed(parts, start, stop)
+    end
+  end
+
+  property "every spelling of an IPv6 address gives its RFC 5952 form" do
+    check all groups <- list_of(frequency([{3, constant(0)}, {2, integer(0..0xFFFF)}]), length: 8),
+              not match?([0, 0, 0, 0, 0, 0xFFFF, _, _], groups),
+              text <- spelling(groups),
+              # Eight pairs of digits are a hardware address.
+              not String.match?(text, ~r/\A(?:..:){7}..\z/),
+              max_runs: runs(1000) do
+      expected = canonical(groups)
+      assert {:ok, :ipv6, ^expected, _tags} = Defang.normalise(:ipv6, text), text
+    end
+  end
+
+  property "an IPv4-mapped address or network is its IPv4 one, however it is written" do
+    check all {:ipv4, ipv4} <- ipv4(),
+              prefix <- integer(0..32),
+              [a, b, c, d] = ipv4 |> String.split(".") |> Enum.map(&String.to_integer/1),
+              text <- spelling([0, 0, 0, 0, 0, 0xFFFF, a <<< 8 ||| b, c <<< 8 ||| d]),
+              max_runs: runs(500) do
+      assert Defang.normalise(:ipv6, text) == Defang.normalise(:ipv4, ipv4), text
+
+      assert Defang.normalise(:ipv6_cidr, "#{text}/#{96 + prefix}") ==
+               Defang.normalise(:ipv4_cidr, "#{ipv4}/#{prefix}"),
+             text
+    end
+  end
+
+  property "case doesn't matter in domains, schemes, hosts, email addresses and hashes" do
+    check all {type, value} <- one_of([domain(), url(), email(), hash()]),
+              up <- list_of(boolean(), length: byte_size(value)) do
+      # The path and query of a URL keep their case.
+      size =
+        case Regex.run(~r/\A[a-z]+:\/\/[^\/?]+/, value) do
+          [origin] when type == :url -> byte_size(origin)
+          _whole -> byte_size(value)
+        end
+
+      <<insensitive::binary-size(^size), rest::binary>> = value
+
+      written =
+        insensitive
+        |> String.graphemes()
+        |> Enum.zip(up)
+        |> Enum.map_join(fn {char, up?} -> if up?, do: String.upcase(char), else: char end)
+
+      assert Defang.normalise(type, written <> rest) == Defang.normalise(type, value)
+      assert {:ok, ^type, ^value, _tags} = Defang.normalise(type, value)
+    end
+  end
+
+  property "a network loses its host bits and keeps its prefix" do
+    check all {bits, network, prefix} <- network(),
+              host <- integer(0..((1 <<< (bits - prefix)) - 1)) do
+      type = if bits == 32, do: :ipv4_cidr, else: :ipv6_cidr
+      {:ok, _type, address, _tags} = Defang.normalise(text(bits, network))
+      expected = "#{address}/#{prefix}"
+
+      assert {:ok, ^type, ^expected, tags} =
+               Defang.normalise(type, "#{text(bits, network ||| host)}/#{prefix}")
+
+      assert :host_bits in tags == (host != 0)
     end
   end
 
@@ -476,6 +600,7 @@ defmodule Defang.NormaliseTest do
 
   test "never raises, whatever it is given" do
     assert Defang.normalise(:nope, "evil.com") == {:error, :invalid}
+    assert Defang.normalise("domain", "evil.com") == {:error, :invalid}
     assert Defang.normalise(:domain, ~c"evil.com") == {:error, :invalid}
     assert Defang.normalise(nil) == {:error, :invalid}
     refute Defang.within?(nil, "10.0.0.0/8")

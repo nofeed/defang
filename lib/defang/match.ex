@@ -79,9 +79,10 @@ defmodule Defang.Match do
 
   `:ambiguous` is for domains that may be file names, such as `setup.sh`.
 
-  `:unknown_tld` is for a domain under a top-level domain that is not in the list, which
-  only `Defang.normalise/2` and `Defang.normalise/1` accept, as they check a domain by its
-  form: `dc01.internal`, `evil.zz`.
+  `:unknown_tld` is for a domain under a top-level domain that is not in the list, and for
+  a URL or an email address with one: `dc01.internal`, `http://evil.zz/a`. `Defang.normalise/2`
+  and `Defang.normalise/1` check a domain by its form. `Defang.extract/2` finds one only as the
+  host of a URL, defanged, or in a list.
 
   `:ambiguous`, `:unknown_tld` and `:host_bits` describe the value and how it was
   written. They are hints, not special ranges.
