@@ -19,7 +19,7 @@ defmodule Defang.Type.Bitcoin do
   # Addresses of the main network: base 58 ones start with 1 or 3, and segwit ones
   # with bc1.
   @impl true
-  def matches(text) do
+  def matches(text, _defanged?) do
     ~r/(?<![A-Za-z0-9_])(?:[13]#{Base58.char()}{25,34}|(?i:bc1[#{@charset}]{6,87}))(?![A-Za-z0-9_])/
     |> Regex.scan(text, return: :index)
     |> List.flatten()

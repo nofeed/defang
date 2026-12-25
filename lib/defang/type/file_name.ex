@@ -16,6 +16,21 @@ defmodule Defang.Type.FileName do
                  zip rar 7z gz tgz tar bz2 xz cab
                  html htm svg eml msg pem crt cer der p12 pfx key ovpn rdp)
 
+  # The words as a regular expression that reads each letter once, d(?:ll|oc[xm]?) and so
+  # on, which is faster than trying every word in turn.
+  trie = fn trie, words ->
+    words
+    |> Enum.group_by(&binary_part(&1, 0, 1), &binary_part(&1, 1, byte_size(&1) - 1))
+    |> Enum.map_join("|", fn {first, rests} ->
+      case Enum.reject(rests, &(&1 == "")) do
+        [] -> first
+        more -> "#{first}(?:#{trie.(trie, more)})#{if "" in rests, do: "?"}"
+      end
+    end)
+  end
+
+  @regex ~r/(?<![A-Za-z0-9_.%-])[A-Za-z0-9_][A-Za-z0-9_.-]{0,250}\.(?i:#{trie.(trie, @extensions)})(?![A-Za-z0-9_])/E
+
   @impl true
   def types, do: [:file_name]
 
@@ -23,8 +38,8 @@ defmodule Defang.Type.FileName do
   # Names of JavaScript libraries, such as Node.js, and calls in code, such as
   # console.log(, have low confidence.
   @impl true
-  def matches(text) do
-    ~r/(?<![A-Za-z0-9_.%-])[A-Za-z0-9_][A-Za-z0-9_.-]{0,250}\.(?i:#{trie(@extensions)})(?![A-Za-z0-9_])/
+  def matches(text, _defanged?) do
+    @regex
     |> Regex.scan(text, return: :index)
     |> List.flatten()
     |> Type.parse_all(text, &parse/2)
@@ -35,26 +50,10 @@ defmodule Defang.Type.FileName do
     end)
   end
 
-  # The words as a regular expression that reads each letter once, d(?:ll|oc[xm]?) and so
-  # on, which is faster than trying every word in turn.
-  defp trie(words) do
-    words
-    |> Enum.group_by(&binary_part(&1, 0, 1), &binary_part(&1, 1, byte_size(&1) - 1))
-    |> Enum.map_join("|", fn {first, rests} -> first <> rest(rests) end)
-  end
-
-  # The rest of the words after a letter, optional if one word ends there.
-  defp rest(rests) do
-    case Enum.reject(rests, &(&1 == "")) do
-      [] -> ""
-      more -> "(?:#{trie(more)})#{if "" in rests, do: "?"}"
-    end
-  end
-
   # A name that is also a domain, as setup.sh is, is left to the domain, which is tagged
   # `:ambiguous` if its TLD is a common extension.
-  defp parse(candidate, before) do
-    case Domain.parse(candidate, before) do
+  defp parse(candidate, _before) do
+    case Domain.parse(candidate, fn _dot, _size -> false end) do
       {:domain, _domain, size, _opts} when size == byte_size(candidate) ->
         :error
 

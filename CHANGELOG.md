@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+### Behaviour changes
+
+- A URL whose host is under a top-level domain that is not in the list is a URL, tagged
+  `:unknown_tld`: `http://evil.zz/a.com` and `http://dc01.internal:8080/x`. Parts of its path were
+  found instead, such as the domain `a.com`. A host of one label is still not read.
+- A domain is found under any top-level domain if the dot before it is defanged, and is tagged
+  `:unknown_tld`: `evil[.]zz` was not found, and `evil[.]com[.]zz` gave `evil.com`. So is an email
+  address with that dot defanged, or with its at sign defanged if no known top-level domain is in
+  its domain: `bob@evil[.]zz`, `bob[@]evil.zz`. `\.` doesn't count, since paths and regular
+  expressions have it, and names of files, such as `run[.]exe`, are not domains.
+- `defang/1` defangs these: `http://evil.zz/a` gives `hxxp://evil[.]zz/a`, where its dot was
+  left live.
+- `h**p://` and `h**ps://` are read as `http://` and `https://`, by `extract/2`, `refang/1` and
+  `defang/1`.
+
+### Added
+
+- `extract/2` has the option `lists: true`, which reads a line where every word is one whole
+  value of the requested types as a list of them, so that `evil.zz, 8.8.8.8` gives both.
+
+### Changed
+
+- `normalise/1` is about seven times faster for a domain under an unknown top-level domain, and
+  `extract/2` is faster on short texts: regular expressions are compiled with the library, and each
+  type is tried once. Results are the same.
+
 ## [0.6.3] - 2026-12-23
 
 ### Added

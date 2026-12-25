@@ -5,19 +5,20 @@ defmodule Defang.Type.Email do
   alias Defang.Type
   alias Defang.Type.Domain
 
+  # The lookbehinds only let a local part start where its run of characters does. It
+  # has at most 64 bytes, so at most 32 atoms.
+  @atom "[A-Za-z0-9_%+-]"
+  @regex ~r/(?<!#{@atom})(?<!#{@atom}[.'])#{@atom}++(?:[.']#{@atom}++){0,31}+@#{Domain.source()}/E
+
   @impl true
   def types, do: [:email]
 
-  # The lookbehinds only let a local part start where its run of characters does. It
-  # has at most 64 bytes, so at most 32 atoms.
   @impl true
-  def matches(text) do
-    atom = "[A-Za-z0-9_%+-]"
-
-    ~r/(?<!#{atom})(?<!#{atom}[.'])#{atom}++(?:[.']#{atom}++){0,31}+@#{Domain.source()}/
+  def matches(text, defanged?) do
+    @regex
     |> Regex.scan(text, return: :index)
     |> List.flatten()
-    |> Type.parse_all(text, &parse/2)
+    |> Type.parse_all(text, &parse(&1, byte_size(&2), defanged?))
   end
 
   @doc """
@@ -37,11 +38,22 @@ defmodule Defang.Type.Email do
          else: (_ -> :error)
   end
 
-  defp parse(candidate, before) do
+  # A defanged at sign tells that it is an address, but not where it ends: in
+  # "bob[@]evil[.]com.Then", a space is missing.
+  defp parse(candidate, start, defanged?) do
     [local, host] = :binary.split(candidate, "@")
+    at = start + byte_size(local)
+    host_start = at + 1
 
-    with {:domain, _domain, _size, extra} = domain <- Domain.parse(host, before),
-         do: address(local, domain, confidence: extra[:confidence])
+    label? = fn mark, dot, size -> defanged?.(mark, host_start + dot + 1, size - dot - 1) end
+
+    with :error <- Domain.parse(host, &label?.(host_start + &1, &1, &2)),
+         :error <- Domain.parse(host, &label?.(at, &1, &2)) do
+      :error
+    else
+      {:domain, _domain, _size, extra} = domain ->
+        address(local, domain, Keyword.update!(extra, :tags, &(&1 -- [:ambiguous])))
+    end
   end
 
   # The local part is in lower case too: mail providers ignore its case, so Evil@ and

@@ -9,7 +9,7 @@ defmodule Defang.Type.CVE do
 
   # The first year is 1999. The value is in upper case: CVE-2014-0160.
   @impl true
-  def matches(text) do
+  def matches(text, _defanged?) do
     ~r/(?<![A-Za-z0-9_-])CVE-(?:1999|20[0-9]{2})-[0-9]{4,}+(?![A-Za-z0-9_])/i
     |> Regex.scan(text, return: :index)
     |> List.flatten()

@@ -19,7 +19,7 @@ defmodule Defang.Type.Hash do
 
   # Whole words, so a hash inside a longer run of digits is not a candidate.
   @impl true
-  def matches(text) do
+  def matches(text, _defanged?) do
     ~r/(?<![A-Za-z0-9_])[A-Za-z0-9_]{32,128}+(?![A-Za-z0-9_])/
     |> Regex.scan(text, return: :index)
     |> List.flatten()

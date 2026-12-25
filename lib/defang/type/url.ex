@@ -11,6 +11,11 @@ defmodule Defang.Type.URL do
   # an address.
   @max_size 2_048
 
+  # What comes before the last at sign is the userinfo, as in browsers. The groups
+  # are the scheme, the userinfo, the host and the port, which can be empty. A port is
+  # not the start of an IPv4 address, as in "http://evil.com:1.2.3.4".
+  @regex ~r/(?<![A-Za-z0-9_])(https?|ftp):\/\/((?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+)(\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)((?>:[0-9]++(?!\.[0-9])|:(?=[\/?#])|))(?!%[0-9A-F]{2})/iE
+
   @impl true
   def types, do: [:url]
 
@@ -22,7 +27,7 @@ defmodule Defang.Type.URL do
   """
   @spec parse_value(binary()) :: Type.parsed() | :error
   def parse_value(value) do
-    with [{0, {:url, url, size, extra}} | _] <- scan(value, &parse_form/1),
+    with [{0, {:url, url, size, extra}} | _] <- scan(value, &parse_form/2),
          nil <- extra[:confidence],
          rest = binary_part(value, size, byte_size(value) - size),
          # The rest is a path: it does not go on with the host or port.
@@ -36,19 +41,14 @@ defmodule Defang.Type.URL do
     end
   end
 
-  # What comes before the last at sign is the userinfo, as in browsers. The groups
-  # are the scheme, the userinfo, the host and the port, which can be empty. A port is
-  # not the start of an IPv4 address, as in "http://evil.com:1.2.3.4".
-  #
   # Tail-recursive on purpose. Parsing an invalid IP address raises inside `:inet`,
   # and the runtime may walk the whole stack for the stack trace. A frame there for
   # every URL would make the time quadratic.
   @impl true
-  def matches(text), do: scan(text, &parse_host/1)
+  def matches(text, defanged?), do: scan(text, &parse_host(&1, &2, defanged?))
 
-  # With `parse_host` to read the host.
   defp scan(text, parse_host) do
-    ~r/(?<![A-Za-z0-9_])(https?|ftp):\/\/((?:[A-Za-z0-9._~%!$&'()*+,;=:-]*+@){0,8}+)(\[[0-9A-Fa-f:.]++\]|#{Domain.source()}\.?+)((?>:[0-9]++(?!\.[0-9])|:(?=[\/?#])|))(?!%[0-9A-F]{2})/i
+    @regex
     |> Regex.scan(text, return: :index)
     |> Enum.reduce({[], 0}, fn [{start, _length} | _] = spans, {found, previous_end} ->
       # URLs inside the previous one are skipped, also inside one that is too long.
@@ -66,11 +66,12 @@ defmodule Defang.Type.URL do
   # The URL, and the size of the text to skip. A host can be only the start of the
   # labels, and then the URL ends there: "http://evil.com.Then/x".
   defp parse([{start, length} | groups], text, parse_host) do
+    [_scheme, _userinfo, {host_start, _size}, _port] = groups
     [scheme, userinfo, host, port] = for {at, size} <- groups, do: binary_part(text, at, size)
     # The final dot of a fully qualified name.
     host = String.replace_suffix(host, ".", "")
 
-    with {value, size, tags} <- parse_host.(host) do
+    with {value, size, tags} <- parse_host.(host, host_start) do
       origin = "#{String.downcase(scheme, :ascii)}://#{userinfo}#{value}"
       extra = [tags: tags, host: value]
       port = origin_port(port)
@@ -132,26 +133,29 @@ defmodule Defang.Type.URL do
 
   # The host, how much of the text it takes, and the tags of an IP address. A domain in
   # a URL is not ambiguous.
-  defp parse_host("[" <> address = host) do
+  defp parse_host("[" <> address = host, _start, _defanged?) do
     with {value, tags} <- address |> String.trim_trailing("]") |> IP.host(),
          do: {"[#{value}]", byte_size(host), tags}
   end
 
-  defp parse_host(host) do
-    case Domain.parse(host, "") do
-      {:domain, value, size, _extra} ->
-        {value, size, []}
-
-      :error ->
-        with [{0, {:ipv4, value, size, extra}} | _] <- IPv4.matches(host),
-             do: {value, size, extra[:tags]}
+  defp parse_host(host, start, defanged?) do
+    with :error <- Domain.parse(host, &defanged?.(start + &1, start + &1 + 1, &2 - &1 - 1)),
+         [] <- IPv4.matches(host, defanged?) do
+      case Domain.parse_value(host) do
+        {:domain, value, size, tags: [:unknown_tld]} -> {value, size, [:unknown_tld]}
+        _known_or_invalid -> :error
+      end
+    else
+      {:domain, value, size, extra} -> {value, size, extra[:tags] -- [:ambiguous]}
+      [{0, {:ipv4, value, size, extra}} | _] -> {value, size, extra[:tags]}
+      _inside -> :error
     end
   end
 
-  defp parse_form(host) do
+  defp parse_form(host, start) do
     case Domain.parse_value(host) do
       {:domain, value, size, extra} -> {value, size, extra[:tags]}
-      :error -> parse_host(host)
+      :error -> parse_host(host, start, fn _at, _label, _size -> false end)
     end
   end
 

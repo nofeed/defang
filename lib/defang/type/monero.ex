@@ -18,7 +18,7 @@ defmodule Defang.Type.Monero do
   def types, do: [:monero]
 
   @impl true
-  def matches(text) do
+  def matches(text, _defanged?) do
     ~r/(?<![A-Za-z0-9_])[48]#{Base58.char()}{94}(?:#{Base58.char()}{11})?(?![A-Za-z0-9_])/
     |> Regex.scan(text, return: :index)
     |> List.flatten()

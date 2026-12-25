@@ -10,7 +10,7 @@ defmodule Defang.Type.ASN do
   # AS13335, ASN13335, ASN 13335 or ASN:13335. The value is AS13335. Numbers below 1000
   # have low confidence: they are also protocols and products, such as AS2 and ASN1.
   @impl true
-  def matches(text) do
+  def matches(text, _defanged?) do
     ~r/(?<![A-Za-z0-9_])AS(?:N[ :]?)?(?:0|[1-9][0-9]{0,9})(?![A-Za-z0-9_])/
     |> Regex.scan(text, return: :index)
     |> List.flatten()

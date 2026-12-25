@@ -11,7 +11,7 @@ defmodule Defang.Type.IPv6 do
   # The second way to start is after a label: "src:fe80::1". A group has at most
   # four hexadecimal digits, so any other word before a colon is a label.
   @impl true
-  def matches(text) do
+  def matches(text, _defanged?) do
     ~r/(?:(?<![A-Za-z0-9_:.])|(?<=[g-z_]:|[g-z_][a-z0-9_]:|[g-z_][a-z0-9_]{2}:|[g-z_][a-z0-9_]{3}:|[a-z0-9_]{5}:))(?=[0-9a-f]*:[0-9a-f]*:)([0-9a-f:.]++)(?:\/[0-9]{1,3}(?![A-Za-z0-9_\/]|\.[0-9]))?/i
     |> Regex.scan(text, return: :index)
     |> Enum.flat_map(fn [whole, address] -> Enum.uniq([whole, trim(text, address)]) end)

@@ -27,6 +27,10 @@ defmodule Defang.LinearTimeTest do
         urls: "http://a.com/",
         ats: "a@",
         files: "a.sh,",
+        unknown_tlds: "a[.]zz ",
+        unknown_labels: "a[.]zz[.]",
+        unknown_hosts: "http://a.zz/ ",
+        glued_names: "a@b.sh\u200Bzz。",
         partial_overlaps: "fe80::1@a.com ",
         invalid_urls: "http://a.local/",
         mixed_urls: "http://a.com/ http://256.1.1.1/ ",
@@ -82,6 +86,21 @@ defmodule Defang.LinearTimeTest do
           ] do
         assert is_list(Defang.extract(text, nested: true))
       end
+    end
+  end
+
+  for {name, unit} <- [
+        no_separators: "a",
+        commas: ",",
+        short_lines: "a\n",
+        lines_of_domains: "evil.zz\n",
+        words_of_one_line: "evil.zz ",
+        defanged_words: "evil[.]zz,"
+      ] do
+    @tag timeout: 30_000
+    test "a megabyte of lists: #{name}" do
+      text = String.duplicate(unquote(unit), div(1_000_000, byte_size(unquote(unit))))
+      assert is_list(Defang.extract(text, lists: true))
     end
   end
 

@@ -109,9 +109,51 @@ defmodule Defang.Type.DomainTest do
       assert {match.raw, match.length} == {value, byte_size(value)}
     end
 
-    assert [%{raw: "evil[.]com", start: 4, length: 10}] = Defang.extract("see evil[.]com[.]Then")
+    assert [%{raw: "evil[.]com[.]Then", start: 4, length: 17}] =
+             Defang.extract("see evil[.]com[.]Then")
+
     assert Defang.defang("evil.com.Then") == "evil[.]com.Then"
     assert found("1.2.3.4.5") == []
+  end
+
+  test "a defanged dot before an unknown top-level domain tells that it is a domain" do
+    for {text, value, raw, confidence} <- [
+          {"evil[.]zz in a sentence", "evil.zz", "evil[.]zz", :high},
+          {"see evil[.]com[.]zz now", "evil.com.zz", "evil[.]com[.]zz", :high},
+          {"evil.com[.]zz", "evil.com.zz", "evil.com[.]zz", :high},
+          {"dc01 (dot) internal", "dc01.internal", "dc01 (dot) internal", :high},
+          {"evil[.]com[.]zz.Then", "evil.com.zz", "evil[.]com[.]zz", :low},
+          {"arr[.]length", "arr.length", "arr[.]length", :high}
+        ] do
+      assert [%{type: :domain, value: ^value, raw: ^raw, tags: [:unknown_tld]} = match] =
+               Defang.extract(text)
+
+      assert {match.confidence, match.defanged} == {confidence, true}
+    end
+
+    for text <- ["evil[.]com.Then it ran", "see evil.com.zz now"] do
+      assert [%{value: "evil.com", confidence: :low, tags: []}] = Defang.extract(text)
+    end
+
+    for text <- ["see foo.zz now", "a[.]b", "x[.]y[.]z", "v1[.]2", "list[0].name", "evil。zz"],
+        do: assert(found(text) == [], text)
+  end
+
+  test "what is another type, code or part of an address is not under an unknown TLD" do
+    assert found("file[.]exe") == [file_name: "file.exe"]
+    assert found("aabb[.]ccdd[.]eeff") == [mac: "aa:bb:cc:dd:ee:ff"]
+
+    for text <- [
+          "file[.]exe",
+          "my[.]bad[.]exe",
+          "aabb[.]ccdd[.]eeff",
+          ~S|C:\Users\nick\.ssh|,
+          ~S|/foo\.bar_\w+\.zz/|,
+          "evil[.]foo\u200Bbar"
+        ],
+        do: assert(found(text, types: [:domain]) == [], text)
+
+    assert found("john[.]smith[@]evil[.]com", types: [:domain]) == [domain: "evil.com"]
   end
 
   test "a domain at the start of a sentence is shortened" do
@@ -135,7 +177,6 @@ defmodule Defang.Type.DomainTest do
           "System.Management.Automation.PowerShell",
           "user CORP.AD.LOCAL\\bob",
           "srv01.eu.contoso.local",
-          "http://printer.company.local/",
           "com.android.vending.billing",
           "org.apache.commons.io.FileUtils",
           "java.util.io.File",
@@ -143,6 +184,8 @@ defmodule Defang.Type.DomainTest do
         ] do
       assert found(text) == [], text
     end
+
+    assert found("http://printer.company.local/") == [url: "http://printer.company.local/"]
 
     for suffix <- ~w(local localdomain lan internal intranet corp home LAN),
         text <- ["evil.com.#{suffix}", "evil.com.#{suffix}.x"] do
@@ -168,10 +211,10 @@ defmodule Defang.Type.DomainTest do
       assert [%{value: ^value, confidence: :high}] = Defang.extract(value)
     end
 
-    assert [%{raw: "evil[.]com", defanged: true, confidence: :low}] =
+    assert [%{raw: "evil[.]com[.]Then", defanged: true, confidence: :high}] =
              Defang.extract("see evil[.]com[.]Then")
 
-    assert [%{raw: "evil.com", defanged: false}] = Defang.extract("evil.com[.]Then")
+    assert [%{raw: "evil.com[.]Then", defanged: true}] = Defang.extract("evil.com[.]Then")
     assert [%{value: "setup.sh", tags: [:ambiguous]}] = Defang.extract("setup.sh.Then")
   end
 end

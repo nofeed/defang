@@ -11,7 +11,7 @@ defmodule Defang.Type.MAC do
   # pairs, such as a fingerprint. The value is in lower case, with colons. Dotted ones
   # without a letter have low confidence: they are also numbers, such as 2023.1105.1200.
   @impl true
-  def matches(text) do
+  def matches(text, _defanged?) do
     ~r/(?<![A-Za-z0-9_:.-])(?:[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(?:\1[0-9A-Fa-f]{2}){4}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4})(?![A-Za-z0-9_]|[:.-][0-9A-Fa-f])/
     |> Regex.scan(text, return: :index, capture: :first)
     |> List.flatten()

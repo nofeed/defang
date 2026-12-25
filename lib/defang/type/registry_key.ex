@@ -13,18 +13,18 @@ defmodule Defang.Type.RegistryKey do
     "HKCC" => "HKEY_CURRENT_CONFIG"
   }
 
+  @regex ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))#{FilePath.hive()}:?#{FilePath.components()}/E
+
   @impl true
   def types, do: [:registry_key]
 
   # A hive, by its name or its abbreviation, with the colon of PowerShell drives, then
   # at least one key. The value has the full name of the hive, in upper case.
   @impl true
-  def matches(text) do
-    regex = ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))#{FilePath.hive()}:?#{FilePath.components()}/
+  def matches(text, _defanged?) do
+    parser = {@regex, &key/1}
 
-    parser = {regex, &key/1}
-
-    regex
+    @regex
     |> Regex.scan(FilePath.blank(text), return: :index)
     |> List.flatten()
     |> Type.parse_all(text, &FilePath.parse(&1, &2, parser))

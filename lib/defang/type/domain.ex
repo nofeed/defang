@@ -3,6 +3,7 @@ defmodule Defang.Type.Domain do
   @behaviour Defang.Type
 
   alias Defang.{TLD, Type}
+  alias Defang.Type.{FileName, MAC}
 
   import Defang.Chars, only: [is_alnum: 1]
 
@@ -17,6 +18,11 @@ defmodule Defang.Type.Domain do
   # What the names of packages start with: org.apache.commons.io
   @package_roots ~w(com org net edu gov io java javax android)
 
+  @label "[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?+"
+  @source "#{@label}(?:\\.#{@label}){1,126}+"
+  @regex ~r/(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]-)#{@source}/E
+  @whole ~r/\A#{@source}\z/E
+
   @impl true
   def types, do: [:domain]
 
@@ -27,29 +33,50 @@ defmodule Defang.Type.Domain do
   the limits of the regular expression engine.
   """
   @spec source() :: String.t()
-  def source do
-    label = "[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?+"
-    "#{label}(?:\\.#{label}){1,126}+"
-  end
+  def source, do: @source
 
   @impl true
-  def matches(text) do
-    ~r/(?<![A-Za-z0-9_])(?<![A-Za-z0-9_]-)#{source()}/
+  def matches(text, defanged?) do
+    @regex
     |> Regex.scan(text, return: :index)
     |> List.flatten()
-    |> Type.parse_all(text, &parse/2)
+    |> Type.parse_all(text, fn candidate, before ->
+      start = byte_size(before)
+
+      parse(candidate, fn dot, size ->
+        defanged?.(start + dot, start + dot + 1, size - dot - 1) and
+          not local_part?(text, start + size) and
+          not Enum.any?([candidate, binary_part(candidate, 0, size)], &other?/1)
+      end)
+    end)
+  end
+
+  # In "john[.]smith[@]evil[.]com", john.smith is not a domain.
+  defp local_part?(text, stop),
+    do: match?(<<_::binary-size(^stop), "@", _::binary>>, text)
+
+  # These also have the form of a domain: run.exe, aabb.ccdd.eeff.
+  defp other?(name) do
+    size = byte_size(name)
+
+    Enum.any?(
+      [FileName, MAC],
+      &match?([{0, {_, _, ^size, _}} | _], &1.matches(name, fn _at, _label, _size -> false end))
+    )
   end
 
   # The longest domain that the candidate starts with: evil.com in "evil.com.Then".
   # No prefix with a label that is too long is valid, so the rest is cut first, and
-  # each step after that looks at two labels.
-  @spec parse(binary(), binary()) :: Type.parsed() | :error
-  def parse(candidate, _before) do
+  # each step after that looks at two labels. `unknown?` gets the position of the last dot
+  # of a name, and its size, and tells whether its top-level domain need not be in the list.
+  @spec parse(binary(), (non_neg_integer(), pos_integer() -> boolean())) ::
+          Type.parsed() | :error
+  def parse(candidate, unknown?) do
     labels = :binary.split(candidate, ".", [:global])
     short = Enum.take_while(labels, &(byte_size(&1) <= @max_label))
     size = Enum.reduce(short, -1, &(byte_size(&1) + 1 + &2))
 
-    with {count, size, tld} <- longest(Enum.reverse(short), length(short), size),
+    with {count, size, tld} <- longest(Enum.reverse(short), length(short), size, unknown?),
          whole? = size == byte_size(candidate),
          true <- whole? or shortenable?(Enum.split(labels, count)) do
       domain = candidate |> binary_part(0, size) |> String.downcase(:ascii)
@@ -70,24 +97,29 @@ defmodule Defang.Type.Domain do
     labels = :binary.split(name, ".", [:global])
     tld = labels |> List.last() |> String.downcase(:ascii)
 
-    if Regex.match?(~r/\A#{source()}\z/, name) and byte_size(name) <= @max_name and
+    if Regex.match?(@whole, name) and byte_size(name) <= @max_name and
          Enum.all?(labels, &(byte_size(&1) <= @max_label)) and TLD.form?(tld),
        do:
          {:domain, String.downcase(name, :ascii), byte_size(value),
-          tags: if(TLD.valid?(tld) or tld == "onion", do: [], else: [:unknown_tld])},
+          tags: if(unknown?(tld), do: [:unknown_tld], else: [])},
        else: :error
   end
 
   # The number of labels, the size and the TLD. The labels are in reverse.
-  defp longest([last, name | labels], count, size) do
+  defp longest([last, name | labels], count, size, unknown?) do
     tld = String.downcase(last, :ascii)
+    dot = size - byte_size(last) - 1
 
-    if size <= @max_name and registrable?(name, tld),
-      do: {count, size, tld},
-      else: longest([name | labels], count - 1, size - byte_size(last) - 1)
+    if size <= @max_name and
+         (registrable?(name, tld) or
+            (unknown?(tld) and unknown?.(dot, size) and TLD.form?(tld))),
+       do: {count, size, tld},
+       else: longest([name | labels], count - 1, dot, unknown?)
   end
 
-  defp longest(_labels, _count, _size), do: :error
+  defp longest(_labels, _count, _size, _unknown?), do: :error
+
+  defp unknown?(tld), do: not TLD.valid?(tld) and tld != "onion"
 
   # Dotted names in code and of internal hosts also start with what could be a domain:
   # System.Net.WebClient, com.android.vending, printer.company.local.
@@ -123,5 +155,11 @@ defmodule Defang.Type.Domain do
   defp no_underscore?(rest), do: rest == ""
 
   # `Defang` removes the tag when the context shows that it is a domain.
-  defp tags(tld), do: if(TLD.file_extension?(tld), do: [:ambiguous], else: [])
+  defp tags(tld) do
+    cond do
+      TLD.file_extension?(tld) -> [:ambiguous]
+      unknown?(tld) -> [:unknown_tld]
+      true -> []
+    end
+  end
 end

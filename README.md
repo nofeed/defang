@@ -3,7 +3,7 @@
 Finds indicators of compromise (IOCs) in any text, defanged or not: phishing emails, alerts,
 vendor reports, chat logs. It also refangs and defangs text.
 
-Version 0.6 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
+Version 0.7 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
 SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous systems, MAC
 addresses, Bitcoin and Monero addresses, file names, Windows and Unix paths, Windows registry keys
 and user agents. It normalises one value alone, such as the entry of a feed, tells whether an
@@ -20,7 +20,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.6.3"}
+    {:defang, "~> 0.7.0"}
   ]
 end
 ```
@@ -47,6 +47,7 @@ Defang.extract(text)
 
 Defang.extract(text, types: [:domain])  # evil.com and setup.sh
 Defang.extract(text, nested: true)      # the URL, the domain inside it, and setup.sh
+Defang.extract("evil.zz, 8.8.8.8", lists: true)  # evil.zz too, as the line is only values
 
 Defang.extract(~S(Drops %APPDATA%\run.ps1, sets HKCU\Software\Microsoft\Windows\CurrentVersion\Run))
 #=> a :windows_path, "%APPDATA%\\run.ps1", and a :registry_key,
@@ -65,6 +66,14 @@ Defang.within?("10.1.2.3", "10.0.0.0/8")      #=> true
 
 `extract/2` returns every occurrence, in order. `Defang.unique/1` keeps the first of each type
 and value.
+
+With `lists: true`, a line where every word, between commas and ASCII whitespace, is one whole
+value of the requested types is read as a list: once refanged, `normalise/1` accepts the word. Each
+word is then a match, whole, also a domain under a top-level domain that is not in the list, such as
+`dc01.internal`. A word that is already a match keeps its tags and confidence, and a match that
+holds a comma or a space, such as `http://evil.com/a,8.8.8.8`, stays whole. A line with any other
+word, such as `see foo.zz`, or with a value in quotes or brackets, is read as without the option.
+A line ends at `\n` or `\r\n`. With `nested: true` too, what is inside those words is also returned.
 
 `normalise/2` gives the value and tags that `extract/2` gives, for a value that is all one
 indicator of the type, and `{:error, :invalid}` otherwise. It refangs nothing. Bytes that are not
@@ -159,7 +168,7 @@ types, and for CVEs and ATT&CK identifiers, which are not observables,
 |---|---|
 | `.` | `[.]` `(.)` `{.}` `[dot]` `(dot)` `{dot}` `\.` `[.com` `.]com` |
 | `@` | `[@]` `(@)` `{@}` `[at]` `(at)` `{at}` |
-| `http`, `ftp`, before `://` | `hxxp` `hxtp` `htxp` `fxp` |
+| `http`, `ftp`, before `://` | `hxxp` `hxtp` `htxp` `h**p` `fxp` |
 | `://` | `[:]` `[/]` `[//]` `[://]` |
 
 They can be in upper case. The forms in closed brackets for `.` and `@` can have spaces inside
@@ -198,6 +207,19 @@ caller decides.
   is also a common file extension, as in `setup.sh`, the domain is tagged `:ambiguous`, unless it
   was defanged or is the host of a URL. These TLDs are `cab`, `inc`, `md`, `mov`, `pm`, `ps`,
   `pub`, `py`, `rs`, `sh`, `so` and `zip`.
+- **Unknown top-level domains.** A domain under a top-level domain that is not in the list, such as
+  `evil.zz` or `dc01.internal`, is found where the text tells that it is one, and is tagged
+  `:unknown_tld`:
+  - as the host of a URL: `http://evil.zz/a`. A host of one label, such as `localhost`, is not read;
+  - if the dot before the top-level domain is defanged: `evil[.]zz`, and `evil.com[.]zz` whole. A
+    defanged dot further left is not enough: `evil[.]com.Then` gives `evil.com`. Neither is `\.`,
+    which paths and regular expressions also have. Code that is written this way, such as
+    `arr[.]length`, is read as a domain;
+  - in an email address, also if only the at sign is defanged, `bob[@]evil.zz`, unless its domain
+    starts with one under a known top-level domain;
+  - in a list, with `lists: true`.
+
+  A name that is also a file name or a MAC address, such as `run[.]exe`, is not a domain.
 - **What follows a domain does not hide it.** If dotted words are not a domain as a whole, the longest
   valid start is, with `:low` confidence: `evil.com` in `evil.com.Then`, also in email addresses and
   URLs. Code and internal names look the same, so this needs three things:
@@ -292,7 +314,7 @@ caller decides.
 ## Limitations
 
 - Domains with non-ASCII letters are not found. Their `xn--` form is.
-- Hosts outside the public DNS, such as `.local` and `localhost`, are not found.
+- Hosts of one label, such as `localhost`, are not found.
 - A URL inside another valid one is not returned on its own, not even with `nested: true`. Its domain is.
 - URLs whose host is a number, such as `http://3232235777/`, or has percent-encoding are not found.
 - HTML entities and percent-encoding are not decoded.
@@ -311,13 +333,13 @@ caller decides.
 | 1 MB of | `extract/1` | `defang/1` |
 |---|---|---|
 | prose, without indicators | 0.31 s | 0.14 s |
-| mixed text, with 17,928 indicators | 0.51 s | 0.57 s |
+| mixed text, with 17,928 indicators | 0.58 s | 0.77 s |
 | `a.b `, repeated: 250,000 invalid domains | 0.62 s | 0.39 s |
-| `hxxp://a.sh `, repeated: 83,333 URLs | 1.27 s | 2.48 s |
-| `/etc/a.sh `, repeated: Unix paths | 0.89 s | 1.03 s |
-| `C:\a\b.exe `, repeated: Windows paths | 0.76 s | 0.27 s |
-| `Mozilla/5.0 (`, repeated: comments that never close | 0.52 s | 0.22 s |
-| `\`, repeated | 0.25 s | 0.11 s |
+| `hxxp://a.sh `, repeated: 83,333 URLs | 1.60 s | 2.24 s |
+| `/etc/a.sh `, repeated: Unix paths | 1.33 s | 0.98 s |
+| `C:\a\b.exe `, repeated: Windows paths | 1.16 s | 0.27 s |
+| `Mozilla/5.0 (`, repeated: comments that never close | 0.69 s | 0.22 s |
+| `\`, repeated | 0.24 s | 0.12 s |
 
 `Defang.Stix.observables/1` takes 7 ms for the 17,928 indicators of the mixed text: each type and
 value is built once.
@@ -341,13 +363,15 @@ listed first in the changelog.
 - **0.5**: networks without host bits, and IPv4-mapped IPv6 addresses as IPv4.
 - **0.6**: one value normalised alone, tags for networks that overlap a special block, addresses
   within networks, and email addresses in lower case.
-- **0.7**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
+- **0.7**: URLs and defanged domains under top-level domains that are not in the list, and lines
+  that are lists of values.
+- **0.8**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
   and allow and deny lists supplied by the caller, which tag matches and never drop them.
-- **0.8**: streaming extraction for very large inputs, in bounded memory, with a single-pass
+- **0.9**: streaming extraction for very large inputs, in bounded memory, with a single-pass
   scanner and a throughput target that includes the worst case.
 - **After stix 0.7**: STIX patterns for networks, with `ISSUBSET`, and objects for paths, registry
   keys, autonomous systems and MAC addresses when stix has them.
-- **0.9**: release candidate. The API is frozen, including what `confidence: :low` means, and
+- **0.10**: release candidate. The API is frozen, including what `confidence: :low` means, and
   fuzzing runs nightly in CI against a corpus of real pastes.
 - **1.0**: stable, with stix 1.0.
 
