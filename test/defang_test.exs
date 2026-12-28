@@ -352,7 +352,7 @@ defmodule DefangTest do
             {"1.2.3.0/24", "1[.]2[.]3[.]0/24"},
             {"2001:db8::1", "2001:db8::1"},
             {"fxp.evil.com hxxpserver.com", "fxp[.]evil[.]com hxxpserver[.]com"},
-            {"::ffff:1.2.3.4", "::ffff:1[.]2[.]3[.]4"},
+            {"::ffff:1.2.3.4", "[:][:]ffff[:]1[.]2[.]3[.]4"},
             {@sha256, @sha256},
             {"No indicators. None.", "No indicators. None."}
           ] do
@@ -380,8 +380,9 @@ defmodule DefangTest do
       assert Defang.refang(defanged) == text
       assert Defang.extract(defanged, refang: false, nested: true) == []
 
+      assert Defang.defang("::ffff:1.2.3.4/24") == "[:][:]ffff[:]1[.]2[.]3[.]4/24"
+
       # Other IPv6 networks keep their colons.
-      assert Defang.defang("::ffff:1.2.3.4/24") == "::ffff:1[.]2[.]3[.]4/24"
       assert Defang.defang("2001:db8::/32") == "2001:db8::/32"
     end
 
@@ -389,7 +390,7 @@ defmodule DefangTest do
       text = "1a::ffff:1.2.3.4@setup.sh"
       defanged = Defang.defang(text)
       assert Defang.defang(defanged) == defanged
-      assert defanged == "1a::ffff:1[.]2[.]3[.]4@setup[.]sh"
+      assert defanged == "1a::ffff:1[.]2[.]3[.]4[@]setup[.]sh"
     end
 
     test "escapes what escaping shows, such as a domain glued to an address" do
@@ -461,6 +462,72 @@ defmodule DefangTest do
         assert Defang.defang(defanged) == defanged, text
         assert Defang.refang(defanged) == Defang.refang(text), text
       end
+    end
+
+    test "is the same when called again, also when a name is only one once defanged" do
+      for {text, defanged} <- [
+            {~S"setup.exe\/h**p://MD5:xbob[@]evil.zzevil.com_C:[];\ioThenevil.zz",
+             ~S"setup.exe\/hxxp://MD5:xbob[@]evil[.]zzevil.com_C:[];\ioThenevil.zz"},
+            {"a Bob@Evil.com[[[.]]]Evil.comhttp://x b",
+             "a Bob[@]Evil[.]com[.]Evil[.]comhxxp://x b"},
+            {~S"x \\server@evil[.]com[.]zzHKLMa.exe y",
+             ~S"x \\server[@]evil[.]com[.]zzHKLMa[.]exe y"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.defang(defanged) == defanged
+        assert Defang.refang(defanged) == Defang.refang(text)
+      end
+    end
+
+    test "keeps whitespace" do
+      for {text, defanged} <- [
+            {"see hxxp://evil[.]com/p@ now", "see hxxp://evil[.]com/p@ now"},
+            {"see http://evil.com/p@\tnow", "see hxxp://evil[.]com/p@\tnow"},
+            {"bob (at) evil [.] com", "bob (at) evil [.] com"},
+            {"bob@evil [dot] com", "bob[@]evil [dot] com"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.defang(defanged) == defanged
+        assert Defang.refang(defanged) == Defang.refang(text)
+      end
+    end
+
+    test "never writes back a scheme that was defanged" do
+      for {text, defanged} <- [
+            {"http://evil.com/ahxxp://x[.]com/p", "hxxp://evil[.]com/ahxxp://x[.]com/p"},
+            {"xhxxps://evil.com", "xhxxps://evil[.]com"},
+            {"sftp://evil.com", "sftp://evil[.]com"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.defang(defanged) == defanged
+      end
+    end
+
+    test "defangs what a match of another type hides" do
+      for {text, defanged} <- [
+            {"Net, fe80::1.zip%é", "Net, fe80::1[.]zip%é"},
+            {"2001:db8::1-evil.com", "2001:db8::1-evil[.]com"},
+            {"8::ffff:102:304-evil.com", "8::ffff:102:304-evil[.]com"},
+            {"fe80[:][:]1", "fe80[:][:]1"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.extract(defanged, refang: false, types: [:domain]) == []
+      end
+    end
+
+    test "escapes the colons of an IPv4-mapped address with dots" do
+      for {text, defanged} <- [
+            {"x ::ffff:1.2.3.4 y", "x [:][:]ffff[:]1[.]2[.]3[.]4 y"},
+            {"http://[::ffff:1.2.3.4]/a", "hxxp://[[:][:]ffff[:]1[.]2[.]3[.]4]/a"},
+            {"http://a.com/::ffff:1.2.3.4", "hxxp://a[.]com/[:][:]ffff[:]1[.]2[.]3[.]4"}
+          ] do
+        assert Defang.defang(text) == defanged
+        assert Defang.refang(defanged) == text
+        assert Defang.extract(defanged, refang: false, nested: true) == []
+      end
+
+      assert Defang.defang(:url, "http://a.com/::ffff:1.2.3.4") ==
+               "hxxp://a[.]com/[:][:]ffff[:]1[.]2[.]3[.]4"
     end
 
     test "completes and normalises what was already defanged" do

@@ -9,10 +9,13 @@ defmodule Defang.Type.IPv6 do
   def types, do: [:ipv4, :ipv4_cidr, :ipv6, :ipv6_cidr]
 
   # The second way to start is after a label: "src:fe80::1". A group has at most
-  # four hexadecimal digits, so any other word before a colon is a label.
+  # four hexadecimal digits, so any other word before a colon is a label. The first
+  # condition only rules out most words fast.
+  @regex ~r/(?=[0-9a-f]{0,4}+:|[0-9a-f]{5})(?:(?<![A-Za-z0-9_:.])|(?<=[g-z_]:|[g-z_][a-z0-9_]:|[g-z_][a-z0-9_]{2}:|[g-z_][a-z0-9_]{3}:|[a-z0-9_]{5}:))(?=[0-9a-f]*:[0-9a-f]*:)([0-9a-f:.]++)(?:\/[0-9]{1,3}(?![A-Za-z0-9_\/]|\.[0-9]))?/iE
+
   @impl true
   def matches(text, _defanged?) do
-    ~r/(?:(?<![A-Za-z0-9_:.])|(?<=[g-z_]:|[g-z_][a-z0-9_]:|[g-z_][a-z0-9_]{2}:|[g-z_][a-z0-9_]{3}:|[a-z0-9_]{5}:))(?=[0-9a-f]*:[0-9a-f]*:)([0-9a-f:.]++)(?:\/[0-9]{1,3}(?![A-Za-z0-9_\/]|\.[0-9]))?/i
+    @regex
     |> Regex.scan(text, return: :index)
     |> Enum.flat_map(fn [whole, address] -> Enum.uniq([whole, trim(text, address)]) end)
     |> Type.parse_all(text, &parse/2)

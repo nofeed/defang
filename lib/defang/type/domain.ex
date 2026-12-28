@@ -15,6 +15,9 @@ defmodule Defang.Type.Domain do
   @max_label 63
   @max_name 253
 
+  # The size of a MAC address with dots.
+  @dotted_mac 14
+
   # What the names of packages start with: org.apache.commons.io
   @package_roots ~w(com org net edu gov io java javax android)
 
@@ -111,6 +114,25 @@ defmodule Defang.Type.Domain do
           tags: if(unknown?(tld), do: [:unknown_tld], else: [])},
        else: :error
   end
+
+  @doc """
+  Parses a whole name that can only be a domain, and gives `:error` for any other value: one
+  that is not a name, or that can also be a file name or a MAC address, as `run.exe` and
+  `aabb.ccdd.eeff`. Reading it as the other types is slow.
+  """
+  @spec parse_only(binary()) :: Type.parsed() | :error
+  def parse_only(name) when byte_size(name) <= @max_name and byte_size(name) != @dotted_mac do
+    with true <- Regex.match?(@whole, name),
+         false <- name |> :binary.split(".", [:global]) |> List.last() |> FileName.extension?(),
+         {:domain, _domain, size, _extra} = domain when size == byte_size(name) <-
+           parse(name, fn _dot, _size -> true end) do
+      domain
+    else
+      _other -> :error
+    end
+  end
+
+  def parse_only(_name), do: :error
 
   # The number of labels, the size and the TLD. The labels are in reverse.
   # No TLD has one letter, and checking that first is much faster than `unknown?`.

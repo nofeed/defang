@@ -5,6 +5,15 @@ defmodule Defang.Chars do
   defguard is_alnum(char) when char in ?a..?z or char in ?0..?9 or char in ?A..?Z
   defguard is_hex(char) when char in ?0..?9 or char in ?a..?f or char in ?A..?F
 
+  @doc """
+  A regular expression of the spaces of Unicode that are not ASCII, as `\\s` finds them with
+  the `u` flag, but in UTF-8, so that a text with other bytes can be read.
+  """
+  @spec wide_space() :: String.t()
+  def wide_space,
+    do:
+      ~S"\xC2[\x85\xA0]|\xE1(?:\x9A\x80|\xA0\x8E)|\xE2(?:\x80[\x80-\x8A\xA8\xA9\xAF]|\x81\x9F)|\xE3\x80\x80"
+
   # The ranges of letters, digits and marks. Matching a regular expression on every
   # character is slow, and `:unicode.category/1` needs OTP 29.
   characters =

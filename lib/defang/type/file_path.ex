@@ -2,7 +2,7 @@ defmodule Defang.Type.FilePath do
   @moduledoc false
   @behaviour Defang.Type
 
-  alias Defang.Type
+  alias Defang.{Chars, Type}
 
   # The top directories of Linux and macOS.
   @roots ~w(bin boot dev etc home lib lib64 media mnt opt private proc root run sbin srv sys
@@ -41,16 +41,17 @@ defmodule Defang.Type.FilePath do
   def components, do: @components
 
   @doc """
-  `text` with a line break for each byte that is not valid UTF-8 and for each byte of a
-  space other than the plain one, as in U+3000: a path or key ends before them, as before
-  a space that no component follows. Sizes and positions stay as they are.
+  `text` with a line break for each byte that is not valid UTF-8, for each control
+  character and for each byte of a space other than the plain one, as in U+3000: a path or
+  key ends before them, as before a space that no component follows. Sizes and positions
+  stay as they are.
   """
   @spec blank(binary()) :: binary()
   def blank(text) do
     valid = if String.valid?(text), do: text, else: blank_invalid(text, text, 0, [])
     # The spaces of Unicode but the plain one, as `[^\S ]` with the `u` flag finds them, in
     # UTF-8: a byte regex reads a megabyte in a millisecond, and that one in 30.
-    ~r/(?:[\t-\r]|\xC2[\x85\xA0]|\xE1(?:\x9A\x80|\xA0\x8E)|\xE2(?:\x80[\x80-\x8A\xA8\xA9\xAF]|\x81\x9F)|\xE3\x80\x80)++/
+    ~r/(?:[\x00-\x09\x0B-\x1F\x7F]|#{Chars.wide_space()})++/E
     |> Regex.replace(valid, &String.duplicate("\n", byte_size(&1)))
   end
 
@@ -71,7 +72,7 @@ defmodule Defang.Type.FilePath do
   it, until nothing changes: dots, a closing bracket that opens nowhere in it, and a final
   separator. If what is left is no longer a path or key, as `C:` of `C:\\)`, gives `:error`.
   """
-  @spec parse(String.t(), binary(), {Regex.t(), (String.t() -> Type.parsed())}) ::
+  @spec parse(String.t(), binary(), {Regex.t(), (String.t() -> Type.parsed() | :error)}) ::
           Type.parsed() | :error
   def parse(candidate, before, {regex, parser}) do
     path = trim(candidate)
@@ -119,7 +120,14 @@ defmodule Defang.Type.FilePath do
         do: found
   end
 
-  defp windows(path), do: {:windows_path, unescape(path), byte_size(path), []}
+  # With every backslash doubled, "\\\\server\\\\share" would be \server\share, which is not a
+  # path. It is not sure to be one with single backslashes either.
+  defp windows(path) do
+    case unescape(path) do
+      <<?\\, char, _::binary>> when char != ?\\ -> :error
+      value -> {:windows_path, value, byte_size(path), []}
+    end
+  end
 
   defp unix(path) do
     root? =

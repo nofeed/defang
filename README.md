@@ -20,7 +20,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.7.0"}
+    {:defang, "~> 0.7.1"}
   ]
 end
 ```
@@ -90,6 +90,9 @@ address any character of an RFC 5322 atom (`a=b@evil.com`). In a text, those cha
 or an address, and `extract/2` finds them as before. The prefix length of a network may have
 leading zeros, which are left out: `10.0.0.0/08` gives `10.0.0.0/8`. An address may not. A value of more than 4,096 bytes is invalid
 before it is read.
+
+`read_list/2` reads a list that a person typed, such as the entries of an allowlist: it gives the
+matches, and the words that are no value of the requested `:types`, to show them back.
 
 `normalise/1` finds the type, trying in order an IPv4 and an IPv6 address, an IPv4 and an IPv6
 network, a domain, a URL, an email address and a hash, then the other types. A domain must have
@@ -180,8 +183,11 @@ every `http`, `https` and `ftp` scheme, also in URLs that `extract/2` does not r
 `defang/2` takes one value and its type, such as a value that `extract/2` returned and that was
 stored, and defangs it without checking it: `evil.zz` and `evil.local` too. IPv6 addresses get
 every colon in brackets, `2001[:]db8[:][:]1`, which `refang/1` restores. So does `defang/1` for an
-IPv4-mapped address in hexadecimal, `::ffff:102:304`, which is an IPv4 address. Types that are not network
-addresses come back as they are.
+IPv4-mapped address, `::ffff:1.2.3.4` or `::ffff:102:304`, which is an IPv4 address. Types that are
+not network addresses come back as they are.
+
+`defang/1` never adds or removes whitespace: `evil [dot] com` stays as it is, and so does an at sign
+before a space, as in `http://evil.com/p@`.
 
 `defang/1` and `defang/2` do not change file names, paths, registry keys or user agents, which are
 not links. The domains, URLs and addresses inside them are defanged: `C:\Temp\setup.zip` becomes
@@ -320,7 +326,8 @@ caller decides.
 - A URL inside another valid one is not returned on its own, not even with `nested: true`. Its domain is.
 - URLs whose host is a number, such as `http://3232235777/`, or has percent-encoding are not found.
 - HTML entities and percent-encoding are not decoded.
-- `fe80::1a.zip` is read as the address `fe80::1a`, and `defang/1` leaves `1a.zip` as it is.
+- `fe80::1a.zip` is read as the address `fe80::1a`. `defang/1` also defangs the domain in it,
+  `fe80::1a[.]zip`, and `extract/2` finds it with `types: [:domain]`.
 - Bitcoin and Monero addresses of test networks are not found.
 - `defang/1` changes only URLs, domains, email addresses and IP addresses.
 - Windows paths with forward slashes, such as `C:/Windows`, are not found, and the last component of
@@ -334,14 +341,14 @@ caller decides.
 
 | 1 MB of | `extract/1` | `defang/1` |
 |---|---|---|
-| prose, without indicators | 0.31 s | 0.14 s |
-| mixed text, with 17,928 indicators | 0.53 s | 0.72 s |
-| `a.b `, repeated: 250,000 invalid domains | 0.62 s | 0.39 s |
-| `hxxp://a.sh `, repeated: 83,333 URLs | 1.61 s | 2.48 s |
-| `/etc/a.sh `, repeated: Unix paths | 1.33 s | 0.98 s |
-| `C:\a\b.exe `, repeated: Windows paths | 1.16 s | 0.27 s |
-| `Mozilla/5.0 (`, repeated: comments that never close | 0.69 s | 0.22 s |
-| `\`, repeated | 0.24 s | 0.12 s |
+| prose, without indicators | 0.29 s | 0.13 s |
+| mixed text, with 17,928 indicators | 0.51 s | 0.74 s |
+| `a.b `, repeated: 250,000 invalid domains | 0.57 s | 0.36 s |
+| `hxxp://a.sh `, repeated: 83,333 URLs | 1.21 s | 2.29 s |
+| `/etc/a.sh `, repeated: Unix paths | 1.16 s | 1.25 s |
+| `C:\a\b.exe `, repeated: Windows paths | 0.92 s | 0.25 s |
+| `Mozilla/5.0 (`, repeated: comments that never close | 0.50 s | 0.19 s |
+| `\`, repeated | 0.24 s | 0.11 s |
 
 `Defang.Stix.observables/1` takes 7 ms for the 17,928 indicators of the mixed text: each type and
 value is built once.
@@ -349,7 +356,7 @@ value is built once.
 These are medians on an Apple M2 with Elixir 1.20.5 and OTP 29, and vary by machine. Run
 `mix run bench/extract.exs` to measure them. Time grows in proportion to the size of the text, also
 for text made to be slow. `defang/1` reads the text once if it has nothing to escape and
-nothing defanged, and otherwise again as it is, until nothing changes.
+nothing defanged. Otherwise it reads the result as it is, and refanged, until nothing changes.
 
 Densely packed URLs are the worst case. They take about 2.5 times as long as mixed text in
 `extract/1`, which allocates 520 MB for 1 MB of them in all, and 170 MB for mixed text. Strings

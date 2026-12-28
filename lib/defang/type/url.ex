@@ -27,7 +27,12 @@ defmodule Defang.Type.URL do
   """
   @spec parse_value(binary()) :: Type.parsed() | :error
   def parse_value(value) do
-    with [{0, {:url, url, size, extra}} | _] <- scan(value, &parse_form/3),
+    parse_host = fn host, start, _goes_on? ->
+      parse_host(host, start, true, fn _at, _label, _size -> false end)
+    end
+
+    with [{0, {:url, url, size, extra}} | _] <-
+           scan(value, parse_host),
          nil <- extra[:confidence],
          rest = binary_part(value, size, byte_size(value) - size),
          # The rest is a path: it does not go on with the host or port.
@@ -143,28 +148,24 @@ defmodule Defang.Type.URL do
   end
 
   defp parse_host(host, start, goes_on?, defanged?) do
-    unknown? = fn dot, size ->
-      (goes_on? and size == byte_size(host)) or
-        defanged?.(start + dot, start + dot + 1, size - dot - 1)
-    end
+    unknown? = fn dot, size -> defanged?.(start + dot, start + dot + 1, size - dot - 1) end
 
-    with :error <- Domain.parse(host, unknown?),
+    with false <- goes_on? and parse_form(host),
+         :error <- Domain.parse(host, unknown?),
          [] <- IPv4.matches(host, defanged?) do
-      case Domain.parse_value(host) do
-        {:domain, value, size, tags: [:unknown_tld]} -> {value, size, [:unknown_tld]}
-        _known_or_invalid -> :error
-      end
+      parse_form(host) || :error
     else
       {:domain, value, size, extra} -> {value, size, extra[:tags] -- [:ambiguous]}
       [{0, {:ipv4, value, size, extra}} | _] -> {value, size, extra[:tags]}
-      _inside -> :error
+      [_inside | _] -> :error
+      whole -> whole
     end
   end
 
-  defp parse_form(host, start, goes_on?) do
+  defp parse_form(host) do
     case Domain.parse_value(host) do
       {:domain, value, size, extra} -> {value, size, extra[:tags]}
-      :error -> parse_host(host, start, goes_on?, fn _at, _label, _size -> false end)
+      :error -> false
     end
   end
 
