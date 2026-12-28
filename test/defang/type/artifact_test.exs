@@ -104,10 +104,28 @@ defmodule Defang.Type.ArtifactTest do
     assert found("C:\\Temp\\é\\a x") == [windows_path: ~S|C:\Temp\é\a|]
   end
 
-  test "the spaces that end a path are those of Unicode but the plain one" do
+  test "the characters that end a path are control characters and the spaces of Unicode but the plain one" do
     text = for cp <- 0..0x10FFFF, cp not in 0xD800..0xDFFF, into: "", do: <<cp::utf8>>
-    spaces = Regex.replace(~r/[^\S ]/u, text, &String.duplicate("\n", byte_size(&1)))
+
+    spaces =
+      Regex.replace(~r/[^\S ]|[\x00-\x1F\x7F]/u, text, &String.duplicate("\n", byte_size(&1)))
+
     assert FilePath.blank(text) == spaces
+  end
+
+  test "a path or key ends before a control character" do
+    for char <- [0, 1, 0x1F, 0x7F] do
+      assert found(<<"HKLM\\Software\\a", char, "b">>) ==
+               [registry_key: ~S|HKEY_LOCAL_MACHINE\Software\a|]
+
+      assert found(<<"C:\\Temp\\a", char, "b">>) == [windows_path: ~S|C:\Temp\a|]
+    end
+  end
+
+  test "a share with every backslash doubled needs four at its start" do
+    assert found(~S"a \\server\\share b") == []
+    assert found(~S"a \\\\server\\share b") == [windows_path: ~S"\\server\share"]
+    assert found(~S"a \\server\share b") == [windows_path: ~S"\\server\share"]
   end
 
   test "a path or key loses a final separator, and is none if only its start is left" do

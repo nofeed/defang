@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-28
+
+### Fixed
+
+- `defang/1` gives the same when called again on every text. It never writes back a scheme that was
+  defanged, as in `http://evil.com/ahxxp://x[.]com`, and never adds or removes whitespace: marks
+  written with blanks stay as they are, `evil [dot] com`, and so does an at sign before whitespace,
+  `http://evil.com/p@ now`, where `refang/1` removed the space.
+- `defang/1` defangs a domain, URL or email address that another match hides, such as the domain in
+  `2001:db8::1-evil.com`. Colons that were already in brackets keep them.
+- `defang/1` and `defang/2` put the colons of an IPv4-mapped address with dots in brackets, as those
+  of one in hexadecimal: `::ffff:1.2.3.4` gives `[:][:]ffff[:]1[.]2[.]3[.]4`. `::ffff:1` was left,
+  which is an address.
+- `extract/2` gives no Windows path that `normalise/2` refuses: `\\server\\share`, with every
+  backslash doubled, is not a path, and a path or registry key ends before a control character.
+- A URL whose host has the form of a domain but cannot be one, such as `http://red.onion/a.com`, is
+  a URL, as for `normalise/2`. Parts of its path were found instead.
+- `extract/2` with `lists: true` is about five times faster on names under unknown top-level domains.
+
+### Added
+
+- `read_list/2` reads a list of values that a person typed, and gives the matches and the words that
+  are not one.
+
+### Changed
+
+- `normalise/1` is about seven times faster for a domain under an unknown top-level domain, and
+  three times for a word that is no value. `extract/2` is faster on texts with many matches.
+  Results are the same.
+
 ## [0.7.0] - 2026-12-25
 
 ### Behaviour changes

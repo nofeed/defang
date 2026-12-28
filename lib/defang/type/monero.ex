@@ -14,12 +14,14 @@ defmodule Defang.Type.Monero do
   # standard and subaddresses, or integrated ones with a payment ID.
   @prefixes %{0x12 => 95, 0x2A => 95, 0x13 => 106}
 
+  @regex ~r/(?<![A-Za-z0-9_])[48]#{Base58.char()}{94}(?:#{Base58.char()}{11})?(?![A-Za-z0-9_])/E
+
   @impl true
   def types, do: [:monero]
 
   @impl true
   def matches(text, _defanged?) do
-    ~r/(?<![A-Za-z0-9_])[48]#{Base58.char()}{94}(?:#{Base58.char()}{11})?(?![A-Za-z0-9_])/
+    @regex
     |> Regex.scan(text, return: :index)
     |> List.flatten()
     |> Type.parse_all(text, &parse/2)

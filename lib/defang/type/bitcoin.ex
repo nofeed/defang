@@ -13,6 +13,8 @@ defmodule Defang.Type.Bitcoin do
   @bech32 1
   @bech32m 0x2BC830A3
 
+  @regex ~r/(?<![A-Za-z0-9_])(?:[13]#{Base58.char()}{25,34}|(?i:bc1[#{@charset}]{6,87}))(?![A-Za-z0-9_])/E
+
   @impl true
   def types, do: [:bitcoin]
 
@@ -20,7 +22,7 @@ defmodule Defang.Type.Bitcoin do
   # with bc1.
   @impl true
   def matches(text, _defanged?) do
-    ~r/(?<![A-Za-z0-9_])(?:[13]#{Base58.char()}{25,34}|(?i:bc1[#{@charset}]{6,87}))(?![A-Za-z0-9_])/
+    @regex
     |> Regex.scan(text, return: :index)
     |> List.flatten()
     |> Type.parse_all(text, &parse/2)

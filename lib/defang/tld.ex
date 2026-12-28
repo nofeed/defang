@@ -23,11 +23,18 @@ defmodule Defang.TLD do
   @spec valid?(String.t()) :: boolean()
   def valid?(tld), do: is_map_key(@tlds, tld)
 
-  @form ~r/\A(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})\z/E
-
   @doc "Whether a top-level domain has the form of one: letters, or punycode."
   @spec form?(String.t()) :: boolean()
-  def form?(tld), do: Regex.match?(@form, tld)
+  def form?("xn--" <> name), do: byte_size(name) in 1..59 and punycode?(name)
+  def form?(tld), do: byte_size(tld) in 2..63 and letters?(tld)
+
+  defp punycode?(<<char, rest::binary>>) when char in ?a..?z or char in ?0..?9 or char == ?-,
+    do: punycode?(rest)
+
+  defp punycode?(rest), do: rest == ""
+
+  defp letters?(<<char, rest::binary>>) when char in ?a..?z, do: letters?(rest)
+  defp letters?(rest), do: rest == ""
 
   @spec file_extension?(String.t()) :: boolean()
   def file_extension?(tld), do: tld in @file_extensions

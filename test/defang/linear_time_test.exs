@@ -91,6 +91,7 @@ defmodule Defang.LinearTimeTest do
             "http://" <> repeated <> "@evil.com"
           ] do
         assert is_list(Defang.extract(text, nested: true))
+        assert is_binary(Defang.defang(text))
       end
     end
   end
@@ -107,6 +108,20 @@ defmodule Defang.LinearTimeTest do
     test "a megabyte of lists: #{name}" do
       text = String.duplicate(unquote(unit), div(1_000_000, byte_size(unquote(unit))))
       assert is_list(Defang.extract(text, lists: true))
+    end
+  end
+
+  for {name, unit, words} <- [
+        {:commas, ",", 0},
+        {:short_words, "a ", 500_000},
+        {:one_word, "a", 1},
+        {:values, "evil[.]zz,", 100_000}
+      ] do
+    @tag timeout: 30_000
+    test "a megabyte for read_list/2: #{name}" do
+      text = String.duplicate(unquote(unit), div(1_000_000, byte_size(unquote(unit))))
+      {matches, invalid} = Defang.read_list(text)
+      assert length(matches) + length(invalid) == unquote(words)
     end
   end
 

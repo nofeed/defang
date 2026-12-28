@@ -104,6 +104,18 @@ defmodule Defang.Type.URLTest do
         do: assert(found(text) == [], text)
   end
 
+  test "a host with the form of a domain that cannot exist is read as one" do
+    for text <- [
+          "http://red.onion/a.com",
+          "http://red.onion",
+          "http://evil.com.onion/a.com",
+          "http://a_b.com/x.net"
+        ] do
+      assert found(text) == [url: text]
+      assert {:ok, :url, ^text, []} = Defang.normalise(:url, text)
+    end
+  end
+
   test "a host that starts with a known domain is whole only if the URL goes on" do
     for {rest, normal} <- [
           {"/a", "/a"},

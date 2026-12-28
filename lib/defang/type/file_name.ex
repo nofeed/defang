@@ -31,6 +31,9 @@ defmodule Defang.Type.FileName do
 
   @regex ~r/(?<![A-Za-z0-9_.%-])[A-Za-z0-9_][A-Za-z0-9_.-]{0,250}\.(?i:#{trie.(trie, @extensions)})(?![A-Za-z0-9_])/E
 
+  @spec extension?(String.t()) :: boolean()
+  def extension?(label), do: String.downcase(label, :ascii) in @extensions
+
   @impl true
   def types, do: [:file_name]
 

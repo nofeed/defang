@@ -28,9 +28,6 @@ defmodule Defang.PropertyTest do
     end
   end
 
-  # Fails: in "http://aa.com/::ffff:0.0.0.0", defang/2 and defang/1 escape the dots of the
-  # mapped address, and "::ffff:0" before them is a live IPv6 address.
-  @tag :skip
   property "defang/2 of a URL with an IPv4-mapped address with dots leaves nothing live" do
     check all {:url, url} <- url(), {:ipv4, ipv4} <- ipv4() do
       defanged = Defang.defang(:url, url <> "/::ffff:" <> ipv4)
@@ -85,10 +82,16 @@ defmodule Defang.PropertyTest do
           "\\n",
           "\\/",
           "\\u003c",
+          "[[[.]]]",
+          "\\\\server",
+          "\\\\server\\\\share",
+          "p@ ",
+          <<0>>,
           <<0xFF>>,
           <<0xE3, 0x80>>
         ] ++
         ~w(T1059.001 0015.5d01.ca05 00:15:5d:01:ca:05 CVE-2014-0160 AS1 setup.sh) ++
+        ~w<h**p:// h**ps:// evil[.]zz bob[@]evil.zz evil[.]com[.]zz> ++
         ~w<C: \\ %APPDATA% HKLM HKLM: ~/ /etc /tmp a.exe .exe Mozilla/5.0 curl/7 (KHTML>
     )
   end
@@ -97,17 +100,8 @@ defmodule Defang.PropertyTest do
     check all pieces <- list_of(pieces(), max_length: 30),
               max_runs: runs(5000) do
       text = IO.iodata_to_binary(pieces)
-      defanged = Defang.defang(text)
-      refute defanged =~ ~r/(?<![A-Za-z0-9])(https?|ftp):\/\//i
       all = Defang.extract(text, nested: true)
       outer = Defang.extract(text)
-
-      # An IPv6 address can win from a domain, as in "fe80::1a.zip". See the README.
-      for match <- Defang.extract(defanged, refang: false),
-          do: refute(match.type in [:domain, :email, :url, :ipv4])
-
-      assert defanged == defang_by_passes(text)
-      assert Defang.defang(defanged) == defanged
 
       for match <- all do
         assert binary_part(text, match.start, match.length) == match.raw
@@ -129,6 +123,29 @@ defmodule Defang.PropertyTest do
       # Unless refanging takes all its passes, as forms nested four deep do.
       if length(Defang.Refang.refang(text).edits) < 4,
         do: assert(text |> Defang.refang() |> Defang.refang() == Defang.refang(text))
+    end
+  end
+
+  property "defang/1 leaves nothing live, once is enough, and refang/1 restores the text" do
+    check all pieces <- list_of(unclean_pieces(), max_length: 30), max_runs: runs(5000) do
+      text = IO.iodata_to_binary(pieces)
+      defanged = Defang.defang(text)
+      assert Defang.defang(defanged) == defanged
+
+      # Each type alone, since a match can hide those of other types.
+      for types <- [@network | Enum.map(@network -- [:ipv6, :ipv6_cidr], &[&1])],
+          match <- Defang.extract(defanged, refang: false, types: types),
+          do: assert(match.type in [:ipv6, :ipv6_cidr], inspect(match))
+
+      refute defanged =~ ~r/(?<![A-Za-z0-9])(https?|ftp):\/\//i
+      schemes = &length(Regex.scan(~r/(https?|ftp):\/\//i, &1))
+      assert schemes.(defanged) <= schemes.(text)
+
+      assert Regex.scan(~r/\s/, defanged) == Regex.scan(~r/\s/, text)
+
+      # Unless refanging takes all its passes, as forms nested four deep do.
+      if length(Defang.Refang.refang(text).edits) < 4,
+        do: assert(Defang.refang(defanged) == Defang.refang(text))
     end
   end
 
@@ -270,67 +287,6 @@ defmodule Defang.PropertyTest do
       key = &{&1.type, &1.value}
       assert Enum.map(unique, key) == matches |> Enum.map(key) |> Enum.uniq()
       for match <- unique, do: assert(Enum.find(matches, &(key.(&1) == key.(match))) == match)
-    end
-  end
-
-  # `defang/1` leaves out the second pass when it is not needed.
-  defp escaped(match) do
-    live = Defang.refang(match.raw)
-    # An IPv4-mapped address in hexadecimal, also in a network.
-    [address | _prefix] = String.split(live, "/")
-
-    mapped =
-      match.type in [:ipv4, :ipv4_cidr, :ipv6_cidr] and address =~ ~r/\A[0-9a-f:]+\z/i and
-        match?([%{type: :ipv4, raw: ^address}], Defang.extract(address))
-
-    String.replace(live, if(mapped, do: [":"], else: [".", "@"]), &"[#{&1}]")
-  end
-
-  # Both passes, until they change nothing, as a second call changes nothing.
-  defp defang_by_passes(text) do
-    case defang_in_two_passes(text) do
-      ^text -> text
-      defanged -> defang_by_passes(defanged)
-    end
-  end
-
-  # The matches that `defang/1` escapes: the longest refanged first, then each next one that
-  # overlaps none of those kept.
-  defp escaped_matches(text, refang) do
-    text
-    |> Defang.extract(refang: refang, types: @network, nested: true)
-    |> Enum.with_index()
-    |> Enum.sort_by(fn {match, index} -> {-byte_size(Defang.refang(match.raw)), index} end)
-    |> Enum.reduce([], fn {match, _index}, kept ->
-      if Enum.any?(
-           kept,
-           &(&1.start < match.start + match.length and match.start < &1.start + &1.length)
-         ),
-         do: kept,
-         else: [match | kept]
-    end)
-    |> Enum.sort_by(& &1.start)
-  end
-
-  defp defang_in_two_passes(text) do
-    text
-    |> escape_matches(true)
-    |> escape_matches(false)
-    |> String.replace(
-      ~r/((?<![A-Za-z0-9])|(?<=\\[nrt]|\\u[0-9A-Fa-f]{4}))(https?|ftp)(?=:\\?\/\\?\/)/i,
-      &(&1 |> String.replace("t", "x") |> String.replace("T", "X"))
-    )
-    # Without its scheme, a URL no longer hides the address in it: "http://[::ffff:102:304]".
-    |> escape_matches(false)
-  end
-
-  defp escape_matches(text, refang) do
-    for match <- text |> escaped_matches(refang) |> Enum.reverse(), reduce: text do
-      text ->
-        raw = escaped(match)
-        stop = match.start + match.length
-        rest = binary_part(text, stop, byte_size(text) - stop)
-        binary_part(text, 0, match.start) <> raw <> rest
     end
   end
 end
