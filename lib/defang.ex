@@ -12,6 +12,9 @@ defmodule Defang do
   The README lists the rules that avoid false positives.
   """
 
+  import Bitwise
+  import Defang.Chars, only: [is_alnum: 1, is_hex: 1]
+
   alias Defang.{Chars, IP, Match, Refang, Type}
 
   # The types that `defang/1` changes.
@@ -24,26 +27,22 @@ defmodule Defang do
              [Type.Hash, Type.CVE, Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero] ++
              @artifacts
 
-  # What every value of a module has at least one of. Checking for it is much faster than
-  # reading the value. A hash can have any hexadecimal digits.
-  @needed %{
-    Type.IPv4 => ".",
-    Type.IPv6 => ":",
-    Type.Domain => ".",
-    Type.URL => "://",
-    Type.Email => "@",
-    Type.Hash => "",
-    Type.CVE => "-",
-    Type.Attack => ["T", "G", "S", "M"],
-    Type.ASN => "AS",
-    Type.MAC => [":", "-", "."],
-    Type.Bitcoin => ["1", "3"],
-    Type.Monero => ["4", "8"],
-    Type.FileName => ".",
-    Type.FilePath => ["/", "\\"],
-    Type.RegistryKey => "\\",
-    Type.UserAgent => "/"
-  }
+  # The kinds of characters in a value, one bit each.
+  @digit 1
+  @hex_letter 2
+  @other_letter 4
+  @dot 8
+  @colon 16
+  @slash 32
+  @backslash 64
+  @hyphen 128
+  @underscore 256
+  @at 512
+  @space 1024
+  @other 2048
+
+  @letter @hex_letter ||| @other_letter
+  @name @digit ||| @letter ||| @dot ||| @hyphen ||| @underscore
 
   # Paths and registry keys are read before escape sequences are blanked: in C:\temp,
   # \t is a separator and a letter.
@@ -450,8 +449,8 @@ defmodule Defang do
     word = binary_part(text, start, length)
     refanged = refang(word)
 
-    case {normalise(refanged), Regex.scan(~r/[^,]++/, word, return: :index)} do
-      {{:ok, type, value, tags}, _parts} ->
+    case {normalise(refanged), String.contains?(word, ",")} do
+      {{:ok, type, value, tags}, _comma?} ->
         match = %Match{
           type: type,
           value: value,
@@ -465,11 +464,13 @@ defmodule Defang do
 
         [if(type in types, do: match, else: word)]
 
-      {_invalid, [_whole]} ->
+      {_invalid, false} ->
         [word]
 
-      {_invalid, parts} ->
-        Enum.flat_map(parts, fn [{at, size}] -> read_word(text, {start + at, size}, types) end)
+      {_invalid, true} ->
+        ~r/[^,]++/
+        |> Regex.scan(word, return: :index)
+        |> Enum.flat_map(fn [{at, size}] -> read_word(text, {start + at, size}, types) end)
     end
   end
 
@@ -505,23 +506,28 @@ defmodule Defang do
   end
 
   defp parse(modules, value, type?) when is_binary(value) do
-    parsed =
-      case Type.Domain.parse_only(value) do
-        :error -> if clean?(value), do: parse_as_any(modules, value, type?)
-        domain -> if type?.(:domain), do: domain
-      end
-
-    case parsed do
-      {type, normal, _size, extra} -> {:ok, type, normal, Keyword.get(extra, :tags, [])}
-      nil -> {:error, :invalid}
+    with true <- clean?(value),
+         kinds = kinds(value, 0),
+         [_ | _] = modules <- Enum.filter(modules, &can_be?(&1, value, kinds)),
+         {type, normal, _size, extra} <- parse_as_any(modules, value, type?) do
+      {:ok, type, normal, Keyword.get(extra, :tags, [])}
+    else
+      _invalid -> {:error, :invalid}
     end
   end
 
   defp parse(_modules, _value, _type?), do: {:error, :invalid}
 
   # A domain by its form only comes last: `report.pdf` is a file name first.
-  defp parse_as_any(modules, value, type?),
-    do: first(modules, &whole(&1, value), type?) || first(modules, &alone(&1, value), type?)
+  defp parse_as_any(modules, value, type?) do
+    case Type.Domain.parse_only(value) do
+      :error ->
+        first(modules, &whole(&1, value), type?) || first(modules, &alone(&1, value), type?)
+
+      domain ->
+        if type?.(:domain), do: domain
+    end
+  end
 
   defp first(modules, read, type?),
     do: Enum.find_value(modules, fn module -> Enum.find(read.(module), &type?.(elem(&1, 0))) end)
@@ -529,8 +535,7 @@ defmodule Defang do
   defp whole(module, value) do
     size = byte_size(value)
 
-    for true <- [can_be?(module, value)],
-        {0, {_type, _normal, ^size, _extra} = parsed} <-
+    for {0, {_type, _normal, ^size, _extra} = parsed} <-
           module.matches(value, fn _at, _label, _size -> false end),
         do: parsed
   end
@@ -539,23 +544,101 @@ defmodule Defang do
   # without digits, which in a text is more likely code, a URL or email address with
   # characters that end one in a text, and a domain by its form only.
   defp alone(module, value) when module in @network,
-    do:
-      for(
-        true <- [can_be?(module, value)],
-        {_, _, _, _} = parsed <- [module.parse_value(value)],
-        do: parsed
-      )
+    do: for({_, _, _, _} = parsed <- [module.parse_value(value)], do: parsed)
 
   defp alone(_module, _value), do: []
 
-  defp can_be?(module, value), do: String.contains?(value, @needed[module])
+  # Whether a module can accept a value, by what all its values have. Reading the value as
+  # every type is slow, and most words of a text are no value.
+  defguardp has(kinds, needed) when (kinds &&& needed) == needed
+  defguardp only(kinds, allowed) when (kinds &&& bnot(allowed)) == 0
+
+  defp can_be?(Type.IPv4, value, kinds),
+    do:
+      byte_size(value) >= 7 and has(kinds, @digit ||| @dot) and
+        only(kinds, @digit ||| @dot ||| @slash)
+
+  defp can_be?(Type.IPv6, value, kinds),
+    do:
+      has(kinds, @colon) and
+        only(kinds, @digit ||| @hex_letter ||| @colon ||| @dot ||| @slash) and
+        match?([_, _, _ | _], :binary.split(value, ":", [:global]))
+
+  defp can_be?(Type.Domain, value, kinds),
+    do:
+      byte_size(value) >= 4 and has(kinds, @dot) and (kinds &&& @letter) != 0 and
+        only(kinds, @name)
+
+  defp can_be?(Type.URL, _value, kinds), do: has(kinds, @colon ||| @slash ||| @other_letter)
+  defp can_be?(Type.Email, _value, kinds), do: has(kinds, @at ||| @dot)
+
+  defp can_be?(Type.Hash, value, kinds),
+    do: byte_size(value) in [32, 40, 64, 128] and only(kinds, @digit ||| @hex_letter)
+
+  defp can_be?(Type.CVE, value, kinds),
+    do:
+      byte_size(value) >= 13 and has(kinds, @digit ||| @letter ||| @hyphen) and
+        only(kinds, @digit ||| @letter ||| @hyphen)
+
+  defp can_be?(Type.Attack, value, kinds),
+    do:
+      byte_size(value) in [5, 6, 9] and has(kinds, @digit ||| @other_letter) and
+        only(kinds, @digit ||| @letter ||| @dot)
+
+  defp can_be?(Type.ASN, value, kinds),
+    do:
+      byte_size(value) in 3..14 and has(kinds, @digit ||| @letter) and
+        only(kinds, @digit ||| @letter ||| @colon ||| @space)
+
+  defp can_be?(Type.MAC, value, kinds),
+    do:
+      byte_size(value) in [14, 17] and
+        only(kinds, @digit ||| @hex_letter ||| @colon ||| @hyphen ||| @dot)
+
+  defp can_be?(Type.Bitcoin, value, kinds),
+    do: byte_size(value) in 9..90 and has(kinds, @digit) and only(kinds, @digit ||| @letter)
+
+  defp can_be?(Type.Monero, value, kinds),
+    do: byte_size(value) in [95, 106] and only(kinds, @digit ||| @letter)
+
+  defp can_be?(Type.FileName, value, kinds),
+    do: byte_size(value) >= 4 and has(kinds, @dot) and only(kinds, @name)
+
+  defp can_be?(Type.FilePath, value, kinds),
+    do: has(kinds, @backslash) or String.starts_with?(value, ["/", "~/"])
+
+  defp can_be?(Type.RegistryKey, value, kinds),
+    do: has(kinds, @backslash) and String.starts_with?(value, ["H", "h"])
+
+  defp can_be?(Type.UserAgent, _value, kinds),
+    do: has(kinds, @digit ||| @slash) and (kinds &&& @letter) != 0
+
+  defp kinds(<<char, rest::binary>>, kinds), do: kinds(rest, kinds ||| kind(char))
+  defp kinds(<<>>, kinds), do: kinds
+
+  defp kind(char) when char in ?0..?9, do: @digit
+  defp kind(char) when is_hex(char), do: @hex_letter
+  defp kind(char) when is_alnum(char), do: @other_letter
+  defp kind(?.), do: @dot
+  defp kind(?:), do: @colon
+  defp kind(?/), do: @slash
+  defp kind(?\\), do: @backslash
+  defp kind(?-), do: @hyphen
+  defp kind(?_), do: @underscore
+  defp kind(?@), do: @at
+  defp kind(?\s), do: @space
+  defp kind(_char), do: @other
 
   # No control or format characters, and no whitespace but the plain space, which only the
   # parsers of user agents, Windows paths, registry keys and ASNs take, one at a time and inside.
   defp clean?(value),
     do:
-      byte_size(value) <= @max_value and String.valid?(value) and
-        not Regex.match?(~r/[^\S ]|\p{C}/u, value)
+      byte_size(value) <= @max_value and
+        (printable?(value) or
+           (String.valid?(value) and not Regex.match?(~r/[^\S ]|\p{C}/u, value)))
+
+  defp printable?(<<char, rest::binary>>) when char in ?\s..?~, do: printable?(rest)
+  defp printable?(rest), do: rest == ""
 
   @doc """
   Whether an address, or a network, lies in a network: all its addresses are in it. An

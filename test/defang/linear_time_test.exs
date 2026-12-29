@@ -128,7 +128,15 @@ defmodule Defang.LinearTimeTest do
         {:commas, ",", 0},
         {:short_words, "a ", 500_000},
         {:one_word, "a", 1},
-        {:values, "evil[.]zz,", 100_000}
+        {:values, "evil[.]zz,", 100_000},
+        {:dots, "a.b ", 250_000},
+        {:numbers, "1.2 ", 250_000},
+        {:hyphens, "x-y ", 250_000},
+        {:slashes, "a/b ", 250_000},
+        {:colons, "a:b ", 250_000},
+        {:prose, "It's a well-known tool, \"again\". ", 151_515},
+        {:file_names, "report.pdf ", 90_909},
+        {:private_names, "dc01.internal ", 71_428}
       ] do
     @tag timeout: 30_000
     test "a megabyte for read_list/2: #{name}" do
