@@ -5,6 +5,8 @@ defmodule Defang.NormaliseTest do
   import Bitwise
   import Defang.Generators
 
+  alias Defang.Type
+
   @types ~w(ipv4 ipv4_cidr ipv6 ipv6_cidr domain url email md5 sha1 sha256 sha512 cve
             mitre_attack asn mac bitcoin monero file_name windows_path unix_path registry_key
             user_agent)a
@@ -30,6 +32,69 @@ defmodule Defang.NormaliseTest do
   @pieces ~w<[ ] ( ) . : / @ , % - _ \\ [.] evil.com 1.2.3.4 fe80::1 ::ffff:102:304 /24 /8 a com
              zz xn--p1ai http:// HKLM C: Mozilla/5.0 (X11) AS1 T1059 0015.5d01.ca05 é 🚨> ++
             [" ", "\t", "\n", "\u0000", "\u200B", <<0xFF>>]
+
+  # In the order of `normalise/1`.
+  @modules [Type.IPv4, Type.IPv6, Type.Domain, Type.URL, Type.Email, Type.Hash, Type.CVE] ++
+             [Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero, Type.FileName] ++
+             [Type.FilePath, Type.RegistryKey, Type.UserAgent]
+
+  property "skips only the types that can't read a value" do
+    check all {_type, value} <- indicator(),
+              value <- one_of([constant(value), defanged(value)]),
+              value <- member_of([value, String.upcase(value), String.downcase(value)]),
+              value <- one_of([constant(value), changed(value), string(:printable), short()]),
+              max_runs: runs(1000) do
+      assert Defang.normalise(value) == read(value, @modules, fn _type -> true end)
+
+      for type <- @types do
+        type? = &(&1 == type or {type, &1} in [ipv6: :ipv4, ipv6_cidr: :ipv4_cidr])
+
+        modules = Enum.filter(@modules, &(type in &1.types()))
+
+        expected =
+          with {:ok, type, normal, tags} <- read(value, modules, type?),
+               do: {:ok, type, normal, tags -- [:ambiguous]}
+
+        assert {type, Defang.normalise(type, value)} == {type, expected}
+      end
+    end
+  end
+
+  # One character changed, added or removed.
+  defp changed(value) do
+    gen all at <- integer(0..String.length(value)),
+            removed <- integer(0..1),
+            added <-
+              one_of([constant(""), string(:ascii, length: 1), string(:printable, length: 1)]) do
+      {before, rest} = String.split_at(value, at)
+      before <> added <> String.slice(rest, removed..-1//1)
+    end
+  end
+
+  # Short words of the characters that values have, which are often almost one.
+  defp short, do: string(~c"aftzATGSMHNx0138.:/-_@~%\\ ", max_length: 9)
+
+  # Reads a value as every module in turn.
+  defp read(value, modules, type?) do
+    size = byte_size(value)
+    clean? = String.valid?(value) and size <= 4_096 and not (value =~ ~r/[^\S ]|\p{C}/u)
+
+    whole =
+      for module <- modules,
+          {0, {_, _, ^size, _} = parsed} <- module.matches(value, fn _, _, _ -> false end),
+          do: parsed
+
+    alone =
+      for module <- modules,
+          module in [Type.IPv4, Type.IPv6, Type.Domain, Type.URL, Type.Email],
+          {_, _, _, _} = parsed <- [module.parse_value(value)],
+          do: parsed
+
+    case Enum.find(whole ++ alone, &type?.(elem(&1, 0))) do
+      {type, normal, _size, extra} when clean? -> {:ok, type, normal, extra[:tags] || []}
+      _none -> {:error, :invalid}
+    end
+  end
 
   property "never raises, and a value it gives is valid again" do
     pieces = member_of(@pieces)
