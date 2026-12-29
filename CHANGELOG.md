@@ -14,6 +14,13 @@ All notable changes to this project are documented here. The format is based on
   dots, closing brackets or separators: `C:\a` and 40 kB of `).` took over a minute. The time is now
   linear. `normalise/1`, `normalise/2` and `read_list/2` took up to half a second for one such value
   of 4 kB. `defang/1` and `defang/2` were not affected. Results are the same.
+- `extract/2` also took quadratic time on many CVEs or registry keys in a text that has the first
+  letter of their names only as a capital: 1.9 MB of `HKLM\a ` took 13 s, and now takes 2 s.
+
+### Changed
+
+- `read_list/2`, `normalise/1` and `extract/2` with `lists: true` are up to twice as fast on words
+  that are no value, and on file names. Results are the same.
 
 ## [0.7.1] - 2026-12-28
 

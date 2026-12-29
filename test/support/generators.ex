@@ -268,6 +268,36 @@ defmodule Defang.Generators do
     end
   end
 
+  @doc "Pieces of every type and of their defanged forms, which make texts."
+  def pieces do
+    member_of(
+      ~w<[ ] ( ) { } . : / // @ , ; ' % - _ \\ [.] [dot] (at) [:] :// hxxp http fxp> ++
+        ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
+        [
+          "::ffff:102:304",
+          "fxp:[:]",
+          "hxxp:[:]x",
+          "1a::ffff:1.2.3.4@setup.sh",
+          " ",
+          "\n",
+          "\u200B",
+          "\\n",
+          "\\/",
+          "\\u003c",
+          "[[[.]]]",
+          "\\\\server",
+          "\\\\server\\\\share",
+          "p@ ",
+          <<0>>,
+          <<0xFF>>,
+          <<0xE3, 0x80>>
+        ] ++
+        ~w(T1059.001 0015.5d01.ca05 00:15:5d:01:ca:05 CVE-2014-0160 AS1 setup.sh) ++
+        ~w<h**p:// h**ps:// evil[.]zz bob[@]evil.zz evil[.]com[.]zz> ++
+        ~w<C: \\ %APPDATA% HKLM HKLM: ~/ /etc /tmp a.exe .exe Mozilla/5.0 curl/7 (KHTML>
+    )
+  end
+
   @doc """
   A name that is both a file name and a domain, such as `setup.sh`: its extension is a
   TLD that `Defang` takes for an extension too.

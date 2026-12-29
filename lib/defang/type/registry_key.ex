@@ -13,7 +13,8 @@ defmodule Defang.Type.RegistryKey do
     "HKCC" => "HKEY_CURRENT_CONFIG"
   }
 
-  @regex ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))#{FilePath.hive()}:?#{FilePath.components()}/E
+  # The last alternative never matches: see `Defang.Type.CVE.matches/2`.
+  @regex ~r/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))#{FilePath.hive()}:?#{FilePath.components()}|\x00(*FAIL)/E
 
   @impl true
   def types, do: [:registry_key]

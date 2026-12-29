@@ -4,6 +4,9 @@ defmodule Defang.LinearTimeTest do
   # alone, after the other tests, and 30 s each leaves room for a busy runner while still
   # catching a quadratic one.
   use ExUnit.Case, async: false
+  use ExUnitProperties
+
+  import Defang.Generators
 
   @size 300_000
 
@@ -133,6 +136,61 @@ defmodule Defang.LinearTimeTest do
       {matches, invalid} = Defang.read_list(text)
       assert length(matches) + length(invalid) == unquote(words)
     end
+  end
+
+  @tag timeout: 1_800_000
+  property "the work grows with the size of a text that repeats any pieces" do
+    starts =
+      ["", "a", "evil.com", "http://evil.com/", "bob@evil.com", "1.2.3.4", "fe80::1"] ++
+        ["C:\\a", "\\\\server\\a", "/etc/a", "HKLM\\a", "Mozilla/5.0 (", "a.exe"]
+
+    check all start <- member_of(starts),
+              unit <- map(list_of(pieces(), min_length: 1, max_length: 2), &Enum.join/1),
+              ending <- pieces(),
+              max_runs: runs(300) do
+      assert_linear(start, unit, ending)
+    end
+  end
+
+  test "the work grows with the size of a text of capitals only" do
+    for unit <- ["CVE-2014-0160 ", "HKLM\\A ", "HTTP://A.COM/ ", "BC1Q ", "FE80::1 ", "A.EXE "],
+        do: assert_linear("", unit, "")
+  end
+
+  # Four times the text takes about 4 times the work, and up to 16 times if the work is
+  # quadratic. It can also take 12 times once, if only the longer text has something to
+  # defang, but not twice in a row. Every size is over the longest URL and value, also once
+  # refanged, as shorter texts can be one value and take less work.
+  defp assert_linear(start, unit, ending) do
+    text = &(start <> String.duplicate(unit, div(&1, byte_size(unit))) <> ending)
+
+    for {name, function} <- [
+          extract: &Defang.extract(&1, nested: true),
+          lists: &Defang.extract(&1, lists: true),
+          defang: &Defang.defang/1,
+          read_list: &Defang.read_list/1
+        ] do
+      growth = &(reductions(function, text.(4 * &1)) / reductions(function, text.(&1)))
+
+      assert growth.(30_000) < 7 or growth.(120_000) < 7,
+             "#{name} is not linear: #{inspect({start, unit, ending})}"
+    end
+  end
+
+  # The work in reductions, which do not depend on the load of the machine. The heap is large
+  # enough to need no garbage collection, which also counts.
+  defp reductions(function, text) do
+    parent = self()
+
+    count = fn ->
+      {:reductions, before} = Process.info(self(), :reductions)
+      function.(text)
+      {:reductions, later} = Process.info(self(), :reductions)
+      send(parent, {:reductions, later - before})
+    end
+
+    Process.spawn(count, [:link, min_heap_size: 20_000_000])
+    receive do: ({:reductions, reductions} -> reductions)
   end
 
   # Each level takes one more pass of refanging, until the limit.
