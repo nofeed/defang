@@ -96,6 +96,16 @@ defmodule Defang.LinearTimeTest do
     end
   end
 
+  for {name, start} <- [windows_path: "C:\\a", unix_path: "/etc/a", registry_key: "HKLM\\a"] do
+    @tag timeout: 30_000
+    test "a #{name} with a long end" do
+      for ending <- [".", ")", ").", "/", "\\", "\\. b", "\\) b", "\\a b"] do
+        text = unquote(start) <> String.duplicate(ending, div(@size, byte_size(ending)))
+        assert is_list(Defang.extract(text, nested: true))
+      end
+    end
+  end
+
   for {name, unit} <- [
         no_separators: "a",
         commas: ",",

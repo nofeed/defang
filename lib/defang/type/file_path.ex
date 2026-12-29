@@ -69,32 +69,44 @@ defmodule Defang.Type.FilePath do
 
   @doc """
   Parses with `parser` a path or key that `regex` found, without what ends a sentence after
-  it, until nothing changes: dots, a closing bracket that opens nowhere in it, and a final
-  separator. If what is left is no longer a path or key, as `C:` of `C:\\)`, gives `:error`.
+  it: dots, a closing bracket that opens nowhere in it, and a final separator. If what is
+  left is no longer a path or key, as `C:` of `C:\\)`, gives `:error`.
   """
-  @spec parse(String.t(), binary(), {Regex.t(), (String.t() -> Type.parsed() | :error)}) ::
+  @spec parse(String.t(), {Regex.t(), (String.t() -> Type.parsed() | :error)}) ::
           Type.parsed() | :error
-  def parse(candidate, before, {regex, parser}) do
-    path = trim(candidate)
+  def parse(candidate, {regex, parser}) do
+    path =
+      candidate
+      |> String.to_charlist()
+      |> Enum.reverse()
+      |> trim(unopened(candidate))
+      |> Enum.reverse()
+      |> List.to_string()
+
     size = byte_size(path)
 
     case Regex.run(regex, path, return: :index) do
       [{0, ^size} | _] -> parser.(path)
-      [{0, size} | _] -> parse(binary_part(path, 0, size), before, {regex, parser})
       _none -> :error
     end
   end
 
-  defp trim(path) do
-    trimmed =
-      cond do
-        String.ends_with?(path, [".", "/", "\\"]) -> String.slice(path, 0..-2//1)
-        String.ends_with?(path, ")") and unbalanced?(path) -> String.slice(path, 0..-2//1)
-        true -> path
-      end
+  # The characters from the last, so that each is read a fixed number of times.
+  defp trim([char | rest], unopened) when char in ~c"./\\", do: trim(rest, unopened)
+  defp trim([?) | rest], unopened) when unopened > 0, do: trim(rest, unopened - 1)
 
-    if trimmed == path, do: path, else: trim(trimmed)
+  # Without a separator after it, the last component ends at its first space.
+  defp trim(path, unopened) do
+    {component, before} = Enum.split_while(path, &(&1 not in ~c"/\\"))
+
+    case component |> Enum.reverse() |> Enum.split_while(&(&1 != ?\s)) do
+      {_component, []} -> path
+      {word, cut} -> trim(Enum.reverse(word, before), unopened - unopened(List.to_string(cut)))
+    end
   end
+
+  defp unopened(text),
+    do: length(:binary.matches(text, ")")) - length(:binary.matches(text, "("))
 
   @doc "A path or key with its backslashes doubled everywhere, as in JSON, gets single ones."
   @spec unescape(String.t()) :: String.t()
@@ -103,9 +115,6 @@ defmodule Defang.Type.FilePath do
       do: path,
       else: String.replace(path, "\\\\", "\\")
   end
-
-  defp unbalanced?(path),
-    do: length(:binary.matches(path, "(")) < length(:binary.matches(path, ")"))
 
   @impl true
   def matches(text, _defanged?) do
@@ -116,7 +125,7 @@ defmodule Defang.Type.FilePath do
           regex
           |> Regex.scan(blanked, return: :index)
           |> List.flatten()
-          |> Type.parse_all(text, &parse(&1, &2, {regex, parser})),
+          |> Type.parse_all(text, fn path, _before -> parse(path, {regex, parser}) end),
         do: found
   end
 

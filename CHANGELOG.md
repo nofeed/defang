@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-29
+
+### Fixed
+
+- `extract/2` took quadratic time on a Windows path, Unix path or registry key that ends in many
+  dots, closing brackets or separators: `C:\a` and 40 kB of `).` took over a minute. The time is now
+  linear. `normalise/1`, `normalise/2` and `read_list/2` took up to half a second for one such value
+  of 4 kB. `defang/1` and `defang/2` were not affected. Results are the same.
+
 ## [0.7.1] - 2026-12-28
 
 ### Fixed

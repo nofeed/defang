@@ -27,7 +27,7 @@ defmodule Defang.Type.RegistryKey do
     @regex
     |> Regex.scan(FilePath.blank(text), return: :index)
     |> List.flatten()
-    |> Type.parse_all(text, &FilePath.parse(&1, &2, parser))
+    |> Type.parse_all(text, fn key, _before -> FilePath.parse(key, parser) end)
   end
 
   defp key(key) do
