@@ -6,8 +6,22 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
 ### Changed
 
+- Letters of Chinese, Japanese and Korean (Han, Hiragana, Katakana and Hangul) no longer hide the
+  value next to them. `evil.comを`, `1.2.3.4を` and a hash or CVE before such a letter are found,
+  unless the name goes on after them with a dot and another label, as in `evil.com公司.cn`. So are
+  values right after such a letter: a domain or an email address there, as in `攻evil.com`, has `:low`
+  confidence. `defang/1` escapes all of these, also `evil.com` in `evil.com公司.cn`. Paths of URLs keep
+  these letters, as before, and letters of other scripts still hide a value.
+- A Unix path that such a letter cuts, as in `/etc/a文件` and `/etc/a/文件`, has `:low` confidence.
+- `normalise/1` and `normalise/2` accept format, private use and unassigned characters, such as
+  U+200E and U+202E, inside Windows paths and registry keys, where `extract/2` finds them. The value
+  keeps them, so it can look like another one: escape these characters before showing it.
+- `extract/2` ends a path or registry key before the control characters U+0080 to U+009F, as before
+  the others, and leaves out format characters at its end.
 - `read_list/2`, `normalise/1`, `normalise/2` and `extract/2` with `lists: true` read a word only as
   the types that can have its characters and its size. In `read_list/2`, words that are no value,
   such as `a.b`, and prose are 3 to 30 times as fast, and file names twice. Results are the same.

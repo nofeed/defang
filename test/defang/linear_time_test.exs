@@ -45,6 +45,9 @@ defmodule Defang.LinearTimeTest do
         mixed_urls: "http://a.com/ http://256.1.1.1/ ",
         mixed_addresses: "1.1.1.1 256.1.1.1 ::1 1::2::3 ",
         letters_of_other_scripts: "攻",
+        domains_before_letters: "a.comを",
+        domains_that_go_on: "a.com公.",
+        format_characters: "\u202E",
         local_part: "a'",
         closing: ")",
         brackets: "[",
@@ -102,7 +105,7 @@ defmodule Defang.LinearTimeTest do
   for {name, start} <- [windows_path: "C:\\a", unix_path: "/etc/a", registry_key: "HKLM\\a"] do
     @tag timeout: 30_000
     test "a #{name} with a long end" do
-      for ending <- [".", ")", ").", "/", "\\", "\\. b", "\\) b", "\\a b"] do
+      for ending <- [".", ")", ").", "/", "\\", "\\. b", "\\) b", "\\a b", "\u202E", ".\u202E"] do
         text = unquote(start) <> String.duplicate(ending, div(@size, byte_size(ending)))
         assert is_list(Defang.extract(text, nested: true))
       end

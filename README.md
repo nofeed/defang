@@ -3,7 +3,7 @@
 Finds indicators of compromise (IOCs) in any text, defanged or not: phishing emails, alerts,
 vendor reports, chat logs. It also refangs and defangs text.
 
-Version 0.7 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
+Version 0.8 finds IPv4 and IPv6 addresses and networks, domains, URLs, email addresses, MD5,
 SHA-1, SHA-256 and SHA-512 hashes, CVEs, MITRE ATT&CK identifiers, autonomous systems, MAC
 addresses, Bitcoin and Monero addresses, file names, Windows and Unix paths, Windows registry keys
 and user agents. It normalises one value alone, such as the entry of a feed, tells whether an
@@ -20,7 +20,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.7.2"}
+    {:defang, "~> 0.8.0"}
   ]
 end
 ```
@@ -77,7 +77,12 @@ A line ends at `\n` or `\r\n`. With `nested: true` too, what is inside those wor
 
 `normalise/2` gives the value and tags that `extract/2` gives, for a value that is all one
 indicator of the type, and `{:error, :invalid}` otherwise. It refangs nothing. Bytes that are not
-UTF-8, control characters, line breaks and spaces other than the plain one make a value invalid.
+UTF-8, control and format characters, line breaks and spaces other than the plain one make a value
+invalid. Only Windows paths and registry keys can hold format, private use and unassigned
+characters, which `extract/2` keeps there too. Such a value can look like another one: U+202E turns
+the text after it around, so that `x` + U+202E + `txt.exe` looks like `xexe.txt`. **Escape these
+characters before showing a path or key.** A zero-width character after an ASCII one, which
+`extract/2` removes, and a format character at the end of the value make it invalid.
 Only user agents, Windows paths, registry keys and ASNs hold plain spaces, one at a time and inside,
 where `extract/2` takes them.
 There is no context, so a hash without a label is a hash, and nothing is tagged `:ambiguous`.
@@ -92,7 +97,9 @@ leading zeros, which are left out: `10.0.0.0/08` gives `10.0.0.0/8`. An address 
 before it is read.
 
 `read_list/2` reads a list that a person typed, such as the entries of an allowlist: it gives the
-matches, and the words that are no value of the requested `:types`, to show them back.
+matches, and the words that are no value of the requested `:types`, to show them back. It reads each
+word whole, so `http://a.com/,'` is one URL, where `extract/2` leaves out the final punctuation and
+gives `http://a.com/`, also with `lists: true`.
 
 `normalise/1` finds the type, trying in order an IPv4 and an IPv6 address, an IPv4 and an IPv6
 network, a domain, a URL, an email address and a hash, then the other types. A domain must have
@@ -206,9 +213,21 @@ before this, so `C:\Users\nick` keeps its `\n`.
 Nothing is dropped for being private, reserved or ambiguous. Such matches are tagged, and the
 caller decides.
 
-- **Boundaries.** An indicator next to a letter, digit or underscore, in any script, is not one.
-  Punctuation and unbalanced brackets after a URL are not part of it.
-- **Overlaps.** Only the longest match is returned, unless `nested: true`.
+- **Boundaries.** An indicator next to a letter, digit or underscore is not one, in any script but
+  those of the next rule. Punctuation and unbalanced brackets after a URL are not part of it.
+- **Chinese, Japanese and Korean** have no space between a value and the words around it, so
+  letters of Han, Hiragana, Katakana and Hangul are not part of one:
+  - A value ends before them: `evil.comを` gives `evil.com`. If the name goes on after them, with an
+    ASCII dot and another label, as in `evil.com公司.cn`, there is no match. `。` ends a sentence:
+    `evil.comを見た。次` gives `evil.com`. `defang/1` escapes `evil.com` in all of these.
+  - A value can come right after them. The confidence of a domain or an email address is then
+    `:low`, since `攻evil.com` can be a domain of its own.
+  - A Unix path also ends before them. Its confidence is then `:low`, since the real path is longer:
+    `/etc/a` in `/etc/a文件` and in `/etc/a/文件`.
+  - The path of a URL keeps them, because real paths have them: `http://evil.com/aを` is one URL.
+- **Overlaps.** Only the longest match is returned, unless `nested: true`. So an IPv6 address right
+  before a hyphen and a domain gives whichever is longer: `1::2-evil.com` gives `2-evil.com`, and
+  `2001:db8::1-evil.com` gives `2001:db8::1`.
 - **Domains** need a top-level domain from the IANA list, so `invoice.pdf` is not one. If the TLD
   is also a common file extension, as in `setup.sh`, the domain is tagged `:ambiguous`, unless it
   was defanged or is the host of a URL. These TLDs are `cab`, `inc`, `md`, `mov`, `pm`, `ps`,
@@ -246,6 +265,8 @@ caller decides.
   address. As in browsers, it is what follows the
   last `@`: the host of `http://a@google.com@evil.com` is `evil.com`.
   If the host is an IP address, the URL has its tags, such as `:private`.
+  What is in a URL that is not valid is still found: `http://evil.com:99999/x.net` gives `evil.com`
+  and `x.net`.
 - **IPv4.** Four numbers right after `version` or `ver` are a version, and so is `v1.2.3.4`. In
   any other place they are an address. Numbers with leading zeros are not, because software
   disagrees on whether they are octal. Before a dot and a letter, as in `1.2.3.4.Then`, the
@@ -299,8 +320,9 @@ caller decides.
   one ends the path, and so does a space before a hive or a variable, so that
   `HKCU\Software\Run and HKLM\Software\Run` are two keys. The backslashes of escaped JSON,
   `C:\\Temp`, are halved in `value`. A final dot, an unbalanced closing bracket and a final
-  separator are not part of it, nor of a Unix path or a registry key, and a byte that is not UTF-8
-  or a space other than the plain one ends it. Their confidence is `:high`: drives, shares and these variables do not occur in prose.
+  separator are not part of it, nor of a Unix path or a registry key, and neither are format
+  characters at the end, such as U+202C. A byte that is not UTF-8, a control character or a space
+  other than the plain one ends it. Their confidence is `:high`: drives, shares and these variables do not occur in prose.
 - **Unix paths** start with `/` and have two components at least, as in `/etc/passwd`, or start
   with `~/`. They are not found after a letter, a digit or `:`, so a URL path is not one. Their
   confidence is `:high` if the first directory is a usual one, such as `etc`, `tmp`, `usr`, `home`
@@ -374,10 +396,12 @@ listed first in the changelog.
   within networks, and email addresses in lower case.
 - **0.7**: URLs and defanged domains under top-level domains that are not in the list, and lines
   that are lists of values.
-- **0.8**: internationalised domains, where a domain ends next to other scripts, such as Chinese,
-  and allow and deny lists supplied by the caller, which tag matches and never drop them.
+- **0.8**: values next to letters of Chinese, Japanese and Korean, and invisible characters in
+  Windows paths and registry keys.
 - **0.9**: streaming extraction for very large inputs, in bounded memory, with a single-pass
   scanner and a throughput target that includes the worst case.
+- **Later, before 0.10**: internationalised domains as values, and allow and deny lists supplied by
+  the caller, which tag matches and never drop them.
 - **After stix 0.7**: STIX patterns for networks, with `ISSUBSET`, and objects for paths, registry
   keys, autonomous systems and MAC addresses when stix has them.
 - **0.10**: release candidate. The API is frozen, including what `confidence: :low` means, and

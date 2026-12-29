@@ -119,13 +119,65 @@ defmodule Defang.PropertyTest do
     end
   end
 
-  # Pieces, bytes that are not UTF-8, and spaces other than the plain one, which end a path.
+  # Pieces, bytes that are not UTF-8, spaces other than the plain one and control characters,
+  # which end a path, and format, private use and unassigned characters, which are part of it.
   defp unclean_pieces,
     do:
       one_of([
         pieces(),
-        member_of([<<0xFF>>, <<0xFE>>, <<0xC3>>, "\u00A0", "\u2000", "\u200A", "\u3000"])
+        member_of([<<0xFF>>, <<0xFE>>, <<0xC3>>, "\u00A0", "\u2000", "\u200A", "\u3000"]),
+        member_of([
+          "\u200D",
+          "\u200E",
+          "\u202C",
+          "\u202E",
+          "\uE000",
+          "\u0378",
+          "\u0085",
+          "\u009F"
+        ])
       ])
+
+  property "defang/1 leaves no domain live in Chinese, Japanese and Korean without spaces" do
+    words = member_of(~w<攻撃 を見た サーバー に接続 恶意软件 连接 公司 악성코드 을 。 、 . .cn .jp>)
+
+    check all parts <-
+                list_of(tuple({words, one_of([domain(), url(), email(), ipv4()])}), max_length: 6),
+              rest <- words,
+              max_runs: runs(300) do
+      text = Enum.map_join(parts, fn {word, {_type, value}} -> word <> value end) <> rest
+      defanged = Defang.defang(text)
+      assert Defang.extract(defanged, refang: false, nested: true, types: @network) == []
+      assert Defang.refang(defanged) == Defang.refang(text)
+      assert Defang.defang(defanged) == defanged
+    end
+  end
+
+  property "normalise/2 gives back every path and key of extract/2 with invisible characters" do
+    parts =
+      member_of(
+        ["a", "b", ".", " ", "\\", "é", "🚨", ")", "(", ".exe", "\n"] ++
+          [
+            "\u200B",
+            "\u200D",
+            "\u200E",
+            "\u202C",
+            "\u202E",
+            "\uE000",
+            "\u0378",
+            "\u0080",
+            "\u0000"
+          ]
+      )
+
+    check all start <- member_of(["C:\\", "\\\\server\\", "%TEMP%\\", "HKLM\\", "HKCU:\\"]),
+              parts <- list_of(parts, min_length: 1, max_length: 12),
+              max_runs: runs(5000) do
+      for %{type: type, value: value} <- Defang.extract(Enum.join([start | parts])),
+          type in [:windows_path, :registry_key],
+          do: assert(Defang.normalise(type, value) == {:ok, type, value, []}, inspect(value))
+    end
+  end
 
   property "every value and raw text that extract/2 gives is valid UTF-8" do
     check all pieces <- list_of(unclean_pieces(), max_length: 30), max_runs: runs(2000) do

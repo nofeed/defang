@@ -272,7 +272,7 @@ defmodule Defang.Generators do
   def pieces do
     member_of(
       ~w<[ ] ( ) { } . : / // @ , ; ' % - _ \\ [.] [dot] (at) [:] :// hxxp http fxp> ++
-        ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨> ++
+        ~w<http:// https:// ftp:// localhost evil.com 1.2.3.4 fe80::1 /24 a x 1 com 。 é 🚨 攻 を 서> ++
         [
           "::ffff:102:304",
           "fxp:[:]",

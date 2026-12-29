@@ -12,7 +12,10 @@ defmodule Defang.Match do
       `HKEY_LOCAL_MACHINE`, and the doubled backslashes of escaped JSON in paths and
       registry keys are halved. Email addresses are in lower case, the local part too, as
       mail providers ignore its case. URL paths, base 58 addresses, file names, paths and
-      user agents keep their case, which can matter.
+      user agents keep their case, which can matter. Windows paths and registry keys keep
+      the format, private use and unassigned characters in them, such as U+202E, which turns
+      the text around. Such a value can look like another one, so escape these characters
+      before showing it.
     * `raw` - the exact text it was found as.
     * `start`, `length` - the position of `raw`, in bytes:
       `binary_part(text, match.start, match.length) == match.raw`. See
@@ -26,6 +29,8 @@ defmodule Defang.Match do
       on the same line, for autonomous systems below 1000, such as `AS2`, for MAC
       addresses written with dots and digits only, for Unix paths outside the usual
       top directories, for user agents without a comment, such as `curl/7.68.0`,
+      for domains and email addresses right after a letter of Chinese, Japanese or Korean,
+      such as `攻evil.com`, which can be a domain of its own,
       and for file names of JavaScript libraries (`Node.js`) and calls in code
       (`console.log(`). Otherwise `:high`.
     * `tags` - see `t:tag/0`.

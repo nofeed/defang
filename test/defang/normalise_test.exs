@@ -65,7 +65,11 @@ defmodule Defang.NormaliseTest do
     gen all at <- integer(0..String.length(value)),
             removed <- integer(0..1),
             added <-
-              one_of([constant(""), string(:ascii, length: 1), string(:printable, length: 1)]) do
+              one_of([
+                member_of(["", "\u202E", "\u200B", "\uE000"]),
+                string(:ascii, length: 1),
+                string(:printable, length: 1)
+              ]) do
       {before, rest} = String.split_at(value, at)
       before <> added <> String.slice(rest, removed..-1//1)
     end
@@ -74,10 +78,21 @@ defmodule Defang.NormaliseTest do
   # Short words of the characters that values have, which are often almost one.
   defp short, do: string(~c"aftzATGSMHNx0138.:/-_@~%\\ ", max_length: 9)
 
+  # Only paths and registry keys hold format, private use and unassigned characters.
+  defp readable(value, modules) do
+    cond do
+      not String.valid?(value) or byte_size(value) > 4_096 -> []
+      not (value =~ ~r/[^\S ]|\p{C}/u) -> modules
+      value =~ ~r/[^\S ]|\p{Cc}|[!-~][\x{200B}-\x{200D}\x{AD}\x{2060}\x{FEFF}]/u -> []
+      true -> Enum.filter(modules, &(&1 in [Type.FilePath, Type.RegistryKey]))
+    end
+  end
+
   # Reads a value as every module in turn.
   defp read(value, modules, type?) do
     size = byte_size(value)
-    clean? = String.valid?(value) and size <= 4_096 and not (value =~ ~r/[^\S ]|\p{C}/u)
+
+    modules = readable(value, modules)
 
     whole =
       for module <- modules,
@@ -91,7 +106,7 @@ defmodule Defang.NormaliseTest do
           do: parsed
 
     case Enum.find(whole ++ alone, &type?.(elem(&1, 0))) do
-      {type, normal, _size, extra} when clean? -> {:ok, type, normal, extra[:tags] || []}
+      {type, normal, _size, extra} -> {:ok, type, normal, extra[:tags] || []}
       _none -> {:error, :invalid}
     end
   end
@@ -243,6 +258,43 @@ defmodule Defang.NormaliseTest do
         ] do
       assert Defang.normalise(type, value) == {:error, :invalid}, inspect(value)
     end
+  end
+
+  test "paths and keys hold format, private use and unassigned characters" do
+    for char <- ["\u202E", "\u200E", "🚨\u200D🚨", "\uE000", "\u0378"] do
+      for {type, value} <- [
+            windows_path: "C:\\Temp\\a#{char}b.exe",
+            registry_key: "HKEY_CURRENT_USER\\My#{char}Key\\Run"
+          ] do
+        assert Defang.normalise(type, value) == {:ok, type, value, []}, inspect(value)
+        assert Defang.normalise(value) == {:ok, type, value, []}, inspect(value)
+      end
+
+      for {type, value} <- [
+            unix_path: "/etc/a#{char}b",
+            file_name: "a#{char}b.exe",
+            url: "http://evil.com/a#{char}b",
+            user_agent: "Mozilla/5.0 (a#{char}b)"
+          ] do
+        assert Defang.normalise(type, value) == {:error, :invalid}, inspect(value)
+      end
+    end
+
+    spaced = "C:\\a \u200Bb\\c"
+    assert Defang.normalise(spaced) == {:ok, :windows_path, spaced, []}
+
+    # The others are control characters, and one after an ASCII character that extract/2 removes.
+    for char <- ["\u0000", "\u007F", "\u0080", "\u009F", "\u200B", "\u200D", "\uFEFF", "\u00AD"] do
+      assert Defang.normalise(:windows_path, "C:\\a#{char}é") == {:error, :invalid}, inspect(char)
+      assert Defang.normalise(:registry_key, "HKLM\\a#{char}é") == {:error, :invalid}
+    end
+
+    assert Defang.normalise(:windows_path, "C:\\x.exe\u202C") == {:error, :invalid}
+  end
+
+  test "a short word without digits is a MAC address or nothing" do
+    assert Defang.normalise("aa-bb-cc-dd-ee-ff") == {:ok, :mac, "aa:bb:cc:dd:ee:ff", []}
+    assert Defang.normalise("abcdefabcdefabcd") == {:error, :invalid}
   end
 
   test "plain spaces only inside user agents, file names, paths and registry keys, one at a time" do
