@@ -13,7 +13,7 @@ defmodule Defang do
   """
 
   import Bitwise
-  import Defang.Chars, only: [is_alnum: 1, is_hex: 1]
+  import Defang.Chars, only: [is_alnum: 1, is_hex: 1, is_zero_width: 1]
 
   alias Defang.{Chars, IP, Match, Refang, Type}
 
@@ -74,8 +74,21 @@ defmodule Defang do
 
   @wide_space ~r/#{Chars.wide_space()}/E
 
+  # What no value has: control and format characters, and whitespace but the plain space.
+  @unclean ~r/[^\S ]|\p{C}/uE
+
+  # What no path or key has. Refanging removes a zero-width character after an ASCII one, so
+  # with it one path would have two values.
+  @zero_width for char <- 0..0xFFFF, is_zero_width(char), into: "", do: <<char::utf8>>
+  @unclean_path ~r/[^\S ]|\p{Cc}|[!-~][#{@zero_width}]/uE
+
   @doc """
   Finds every indicator in `text`, in the order of the input.
+
+  Letters of Chinese, Japanese and Korean end a value, as punctuation does, unless the name
+  goes on after them: `evil.comを` gives `evil.com`, and `evil.com公司.cn` does not. A domain or an
+  email address right after one has `:low` confidence. Letters of other scripts are part of the
+  word, so there is no indicator next to them.
 
   ## Options
 
@@ -173,8 +186,18 @@ defmodule Defang do
   defp find(text, source, modules) do
     text
     |> spans(source, modules)
-    |> Enum.map(fn {start, {_type, _value, _length, extra} = parsed} ->
-      {match(text, source, start, parsed), extra[:host]}
+    |> Enum.reject(fn {start, {_type, _value, length, _extra}} ->
+      Chars.goes_on?(source.text, start + length)
+    end)
+    |> Enum.map(fn {start, {type, value, length, extra}} ->
+      # "攻evil.com" can be a domain of its own, and "/etc/a" of "/etc/a文件" a part of a path.
+      low? =
+        (type in [:domain, :email] and Chars.after_spaceless?(source.text, start)) or
+          (type == :unix_path and Chars.path_goes_on?(source.text, start + length))
+
+      extra = if low?, do: Keyword.put(extra, :confidence, :low), else: extra
+
+      {match(text, source, start, {type, value, length, extra}), extra[:host]}
     end)
     |> Enum.sort_by(fn {match, _host} -> {match.start, -match.length} end)
     |> resolve_ambiguous({0, nil})
@@ -301,19 +324,23 @@ defmodule Defang do
   indicator of `type`. Otherwise `{:error, :invalid}`.
 
   It is for values that are already alone, such as the entries of a feed. Nothing is
-  refanged. Bytes that are not UTF-8, control characters, line breaks and spaces other
-  than the plain one make a value invalid. Plain spaces are only part of user agents, Windows
+  refanged. Bytes that are not UTF-8, control and format characters, line breaks and
+  spaces other than the plain one make a value invalid. Only Windows paths and registry
+  keys can hold format, private use and unassigned characters, which they keep. Such a
+  value can look like another one, so escape these characters before showing it. A
+  zero-width character after an ASCII one, which `extract/2` removes, and a format
+  character at the end stay invalid. Plain spaces are only part of user agents, Windows
   paths, registry keys and ASNs, one at a time and inside. There is no context: a hash
   without a label is a hash, an IPv6 address needs no digit, and nothing is tagged
-  `:ambiguous`. A domain is checked by its form only: one under a top-level domain that is
-  not in the list, such as `dc01.internal`, is tagged `:unknown_tld`, and a final dot is
-  left out. So are the host of a URL and the domain of an email address. A URL keeps every
-  character but spaces after its host and port, and the local part of an email address can
-  hold any character of an RFC 5322 atom, as feeds give them. The prefix length of a
-  network may have leading zeros, which are left out, but an address may not. A value of
-  more than 4,096 bytes is invalid before it is read, as values from feeds can come from
-  anyone. The type changes as in `extract/2`: IPv4-mapped addresses and networks are IPv4,
-  and IPv4 text is not IPv6.
+  `:ambiguous`. A domain is checked by its form only: one under a top-level domain that
+  is not in the list, such as `dc01.internal`, is tagged `:unknown_tld`, and a final dot
+  is left out. So are the host of a URL and the domain of an email address. A URL keeps
+  every character but spaces after its host and port, and the local part of an email
+  address can hold any character of an RFC 5322 atom, as feeds give them. The prefix
+  length of a network may have leading zeros, which are left out, but an address may
+  not. A value of more than 4,096 bytes is invalid before it is read, as values from
+  feeds can come from anyone. The type changes as in `extract/2`: IPv4-mapped addresses
+  and networks are IPv4, and IPv4 text is not IPv6.
 
       iex> Defang.normalise(:ipv4, "203.0.113.7")
       {:ok, :ipv4, "203.0.113.7", [:documentation]}
@@ -493,7 +520,7 @@ defmodule Defang do
   @spec normalise_endpoint(binary()) ::
           {:ok, :ipv4 | :ipv6, String.t(), [Match.tag()], 1..65_535} | {:error, :invalid}
   def normalise_endpoint(value) when is_binary(value) do
-    with true <- clean?(value),
+    with true <- clean?(value, @unclean),
          [_, ipv6, ipv4, digits] <-
            Regex.run(~r/\A(?:\[([^\]]++)\]|([^:\[\]]++)):([0-9]++)\z/, value),
          {:ok, type, address, tags} <-
@@ -506,9 +533,9 @@ defmodule Defang do
   end
 
   defp parse(modules, value, type?) when is_binary(value) do
-    with true <- clean?(value),
+    with [_ | _] = readable <- readable(value, modules),
          kinds = kinds(value, 0),
-         [_ | _] = modules <- Enum.filter(modules, &can_be?(&1, value, kinds)),
+         [_ | _] = modules <- Enum.filter(readable, &can_be?(&1, value, kinds)),
          {type, normal, _size, extra} <- parse_as_any(modules, value, type?) do
       {:ok, type, normal, Keyword.get(extra, :tags, [])}
     else
@@ -629,13 +656,23 @@ defmodule Defang do
   defp kind(?\s), do: @space
   defp kind(_char), do: @other
 
-  # No control or format characters, and no whitespace but the plain space, which only the
-  # parsers of user agents, Windows paths, registry keys and ASNs take, one at a time and inside.
-  defp clean?(value),
+  # The modules that can read the value. Only paths and keys hold format, private use and
+  # unassigned characters.
+  defp readable(value, modules) do
+    cond do
+      clean?(value, @unclean) -> modules
+      clean?(value, @unclean_path) -> Enum.filter(modules, &(&1 in @raw))
+      true -> []
+    end
+  end
+
+  # Only the parsers of user agents, Windows paths, registry keys and ASNs take plain spaces,
+  # one at a time and inside.
+  defp clean?(value, unclean),
     do:
       byte_size(value) <= @max_value and
         (printable?(value) or
-           (String.valid?(value) and not Regex.match?(~r/[^\S ]|\p{C}/u, value)))
+           (String.valid?(value) and not Regex.match?(unclean, value)))
 
   defp printable?(<<char, rest::binary>>) when char in ?\s..?~, do: printable?(rest)
   defp printable?(rest), do: rest == ""

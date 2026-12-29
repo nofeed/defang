@@ -6,7 +6,7 @@ defmodule Defang.Refang do
   # nothing, at most @passes times: each nesting needs one more, and without a limit
   # [[[[.]]]] nested 100,000 deep would take quadratic time.
 
-  import Defang.Chars, only: [is_alnum: 1]
+  import Defang.Chars, only: [is_alnum: 1, is_zero_width: 1]
 
   @passes 4
 
@@ -26,10 +26,6 @@ defmodule Defang.Refang do
   defguardp is_blank(char) when char in ~c" \t"
   # Full-width full stop, ideographic full stop and its half-width form.
   defguardp is_wide_dot(char) when char in [0xFF0E, 0x3002, 0xFF61]
-  # The soft hyphen, 0xAD, is only visible at the end of a line.
-  defguardp is_zero_width(char)
-            when char in 0x200B..0x200D or char in [0xAD, 0x2060, 0xFEFF]
-
   defguardp is_t_or_x(char) when char in ~c"tTxX"
 
   # Treats the text as it is.

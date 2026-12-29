@@ -202,9 +202,75 @@ defmodule DefangTest do
              [domain: "evil.com", ipv4: "1.2.3.4"]
   end
 
+  test "Chinese, Japanese and Korean need no space around a value" do
+    hash = String.duplicate("ab", 16)
+
+    for {text, values} <- [
+          {"evil.comを見た。次", [domain: "evil.com"]},
+          {"evil.com을 차단", [domain: "evil.com"]},
+          {"evil.comサーバー", [domain: "evil.com"]},
+          {"evil[.]comに接続", [domain: "evil.com"]},
+          {"1.2.3.4を遮断", [ipv4: "1.2.3.4"]},
+          {"#{hash}を検出", [md5: hash]},
+          {"CVE-2021-44228を悪用", [cve: "CVE-2021-44228"]},
+          {"访问http://evil.com，下载", [url: "http://evil.com"]},
+          {"http://evil.comに接続", [url: "http://evil.com"]},
+          {"http://evil.com/aを", [url: "http://evil.com/aを"]},
+          {"恶意软件连接1.2.3.4和2001:db8::1下载", [ipv4: "1.2.3.4", ipv6: "2001:db8::1"]},
+          {"악성코드CVE-2021-44228취약점", [cve: "CVE-2021-44228"]},
+          {"检测到#{hash}文件", [md5: hash]},
+          {"evil.comとbad.comを遮断", [domain: "evil.com", domain: "bad.com"]},
+          {"联系bob@evil.com举报", [email: "bob@evil.com"]}
+        ] do
+      assert found(text) == values, text
+    end
+
+    for {text, confidences} <- [
+          {"攻evil.com", [:low]},
+          {"サーバーevil.com", [:low]},
+          {"联系bob@evil.com", [:low]},
+          {"攻 evil.com", [:high]},
+          {"evil.comとbad.comを", [:high, :low]},
+          {"攻http://evil.com/a", [:high]},
+          {"攻1.2.3.4", [:high]},
+          {"攻CVE-2021-44228", [:high]},
+          {"/etc/a文件", [:low]},
+          {"/etc/a/文件", [:low]},
+          {"/etc/a.を", [:low]},
+          {"~/aを", [:low]},
+          {"/etc/a 文件", [:high]},
+          {"/etc/a。文件", [:high]},
+          {"攻/etc/a", [:high]}
+        ] do
+      assert Enum.map(Defang.extract(text), & &1.confidence) == confidences, text
+    end
+  end
+
+  test "a name that goes on after Chinese, Japanese or Korean is not cut, and defang/1 escapes it" do
+    for {text, defanged} <- [
+          {"evil.com公司.cn", "evil[.]com公司.cn"},
+          {"evil.comサーバー.jp", "evil[.]comサーバー.jp"},
+          {"evil.com公司.中国", "evil[.]com公司.中国"},
+          {"http://evil.com公司.cn/a", "hxxp://evil[.]com公司.cn/a"},
+          {"bob@evil.com公司.cn", "bob[@]evil[.]com公司.cn"},
+          {"1.2.3.4公司.cn", "1[.]2[.]3[.]4公司.cn"}
+        ] do
+      assert found(text) == [], text
+      assert Defang.defang(text) == defanged
+    end
+
+    assert found("evil[.]com公司[.]cn") == []
+    assert found("evil.com公司. 次") == [domain: "evil.com"]
+    assert Defang.defang("攻evil.comを") == "攻evil[.]comを"
+  end
+
+  # U+0323 is a mark of Latin letters that Chinese, Japanese and Korean also use.
+  test "a mark of a Latin letter is glued to it" do
+    assert found("evil.com\u0323") == []
+  end
+
   test "indicators are not glued to other scripts" do
     for text <- [
-          "攻evil.com",
           "𝒳evil.com",
           "éevil.com",
           "evil.comé",

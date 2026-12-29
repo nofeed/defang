@@ -51,7 +51,7 @@ defmodule Defang.Type.FilePath do
     valid = if String.valid?(text), do: text, else: blank_invalid(text, text, 0, [])
     # The spaces of Unicode but the plain one, as `[^\S ]` with the `u` flag finds them, in
     # UTF-8: a byte regex reads a megabyte in a millisecond, and that one in 30.
-    ~r/(?:[\x00-\x09\x0B-\x1F\x7F]|#{Chars.wide_space()})++/E
+    ~r/(?:[\x00-\x09\x0B-\x1F\x7F]|\xC2[\x80-\x9F]|#{Chars.wide_space()})++/E
     |> Regex.replace(valid, &String.duplicate("\n", byte_size(&1)))
   end
 
@@ -69,8 +69,8 @@ defmodule Defang.Type.FilePath do
 
   @doc """
   Parses with `parser` a path or key that `regex` found, without what ends a sentence after
-  it: dots, a closing bracket that opens nowhere in it, and a final separator. If what is
-  left is no longer a path or key, as `C:` of `C:\\)`, gives `:error`.
+  it: dots, a closing bracket that opens nowhere in it, a final separator and format
+  characters. If what is left is no longer a path or key, as `C:` of `C:\\)`, gives `:error`.
   """
   @spec parse(String.t(), {Regex.t(), (String.t() -> Type.parsed() | :error)}) ::
           Type.parsed() | :error
@@ -95,8 +95,16 @@ defmodule Defang.Type.FilePath do
   defp trim([char | rest], unopened) when char in ~c"./\\", do: trim(rest, unopened)
   defp trim([?) | rest], unopened) when unopened > 0, do: trim(rest, unopened - 1)
 
+  defp trim([char | rest] = path, unopened) do
+    if char > 0x7F and <<char::utf8>> =~ ~r/\p{Cf}/u,
+      do: trim(rest, unopened),
+      else: trim_words(path, unopened)
+  end
+
+  defp trim([], _unopened), do: []
+
   # Without a separator after it, the last component ends at its first space.
-  defp trim(path, unopened) do
+  defp trim_words(path, unopened) do
     {component, before} = Enum.split_while(path, &(&1 not in ~c"/\\"))
 
     case component |> Enum.reverse() |> Enum.split_while(&(&1 != ?\s)) do

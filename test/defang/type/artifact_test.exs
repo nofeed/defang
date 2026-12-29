@@ -108,18 +108,36 @@ defmodule Defang.Type.ArtifactTest do
     text = for cp <- 0..0x10FFFF, cp not in 0xD800..0xDFFF, into: "", do: <<cp::utf8>>
 
     spaces =
-      Regex.replace(~r/[^\S ]|[\x00-\x1F\x7F]/u, text, &String.duplicate("\n", byte_size(&1)))
+      Regex.replace(
+        ~r/[^\S ]|[\x00-\x1F\x7F-\x{9F}]/u,
+        text,
+        &String.duplicate("\n", byte_size(&1))
+      )
 
     assert FilePath.blank(text) == spaces
   end
 
   test "a path or key ends before a control character" do
-    for char <- [0, 1, 0x1F, 0x7F] do
-      assert found(<<"HKLM\\Software\\a", char, "b">>) ==
+    for char <- [0, 1, 0x1F, 0x7F, 0x80, 0x9F] do
+      assert found(<<"HKLM\\Software\\a", char::utf8, "b">>) ==
                [registry_key: ~S|HKEY_LOCAL_MACHINE\Software\a|]
 
-      assert found(<<"C:\\Temp\\a", char, "b">>) == [windows_path: ~S|C:\Temp\a|]
+      assert found(<<"C:\\Temp\\a", char::utf8, "b">>) == [windows_path: ~S|C:\Temp\a|]
     end
+  end
+
+  test "a path or key keeps format characters inside it, and has none at its end" do
+    for char <- ["\u202E", "\u200E", "🚨\u200D🚨", "\uE000", "\u0378"] do
+      path = "C:\\Temp\\x#{char}y.exe"
+      assert found(path) == [windows_path: path], inspect(path)
+    end
+
+    for rest <- ["\u202C", "\u202C.", ".\u202C", ")\u202C\u200E)", "\\\u202C"] do
+      assert found("C:\\Temp\\x.exe#{rest}") == [windows_path: ~S|C:\Temp\x.exe|], inspect(rest)
+      assert found("HKCU\\Run\\é#{rest}") == [registry_key: ~S|HKEY_CURRENT_USER\Run\é|]
+    end
+
+    assert found("C:\\Temp\\x\uE000") == [windows_path: "C:\\Temp\\x\uE000"]
   end
 
   test "a share with every backslash doubled needs four at its start" do
