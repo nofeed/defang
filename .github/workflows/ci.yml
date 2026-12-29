@@ -56,4 +56,7 @@ jobs:
             _build
             priv/plts
           key: ${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'mix.lock') }}
+      # More random texts than on each push.
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: echo "DEFANG_MAX_RUNS=3000" >> "$GITHUB_ENV"
       - run: ${{ matrix.run }}

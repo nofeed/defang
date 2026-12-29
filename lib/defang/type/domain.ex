@@ -122,8 +122,9 @@ defmodule Defang.Type.Domain do
   """
   @spec parse_only(binary()) :: Type.parsed() | :error
   def parse_only(name) when byte_size(name) <= @max_name and byte_size(name) != @dotted_mac do
-    with true <- Regex.match?(@whole, name),
-         false <- name |> :binary.split(".", [:global]) |> List.last() |> FileName.extension?(),
+    with [_, _ | _] = labels <- :binary.split(name, ".", [:global]),
+         false <- labels |> List.last() |> FileName.extension?(),
+         true <- Regex.match?(@whole, name),
          {:domain, _domain, size, _extra} = domain when size == byte_size(name) <-
            parse(name, fn _dot, _size -> true end) do
       domain

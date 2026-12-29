@@ -19,12 +19,31 @@ defmodule Defang do
   @network [Type.IPv4, Type.IPv6 | @names]
   # The types that can hold network addresses, which `defang/2` defangs inside them.
   @artifacts [Type.FileName, Type.FilePath, Type.RegistryKey, Type.UserAgent]
-  # The types whose values all have a dot, a colon, a slash or a backslash.
-  @separated @network ++ @artifacts
   # `normalise/1` gives a value that is more than one the first of these.
   @modules @network ++
              [Type.Hash, Type.CVE, Type.Attack, Type.ASN, Type.MAC, Type.Bitcoin, Type.Monero] ++
              @artifacts
+
+  # What every value of a module has at least one of. Checking for it is much faster than
+  # reading the value. A hash can have any hexadecimal digits.
+  @needed %{
+    Type.IPv4 => ".",
+    Type.IPv6 => ":",
+    Type.Domain => ".",
+    Type.URL => "://",
+    Type.Email => "@",
+    Type.Hash => "",
+    Type.CVE => "-",
+    Type.Attack => ["T", "G", "S", "M"],
+    Type.ASN => "AS",
+    Type.MAC => [":", "-", "."],
+    Type.Bitcoin => ["1", "3"],
+    Type.Monero => ["4", "8"],
+    Type.FileName => ".",
+    Type.FilePath => ["/", "\\"],
+    Type.RegistryKey => "\\",
+    Type.UserAgent => "/"
+  }
 
   # Paths and registry keys are read before escape sequences are blanked: in C:\temp,
   # \t is a separator and a letter.
@@ -501,12 +520,8 @@ defmodule Defang do
   defp parse(_modules, _value, _type?), do: {:error, :invalid}
 
   # A domain by its form only comes last: `report.pdf` is a file name first.
-  defp parse_as_any(modules, value, type?) do
-    modules =
-      if String.contains?(value, [".", ":", "/", "\\"]), do: modules, else: modules -- @separated
-
-    first(modules, &whole(&1, value), type?) || first(modules, &alone(&1, value), type?)
-  end
+  defp parse_as_any(modules, value, type?),
+    do: first(modules, &whole(&1, value), type?) || first(modules, &alone(&1, value), type?)
 
   defp first(modules, read, type?),
     do: Enum.find_value(modules, fn module -> Enum.find(read.(module), &type?.(elem(&1, 0))) end)
@@ -514,7 +529,8 @@ defmodule Defang do
   defp whole(module, value) do
     size = byte_size(value)
 
-    for {0, {_type, _normal, ^size, _extra} = parsed} <-
+    for true <- [can_be?(module, value)],
+        {0, {_type, _normal, ^size, _extra} = parsed} <-
           module.matches(value, fn _at, _label, _size -> false end),
         do: parsed
   end
@@ -523,9 +539,16 @@ defmodule Defang do
   # without digits, which in a text is more likely code, a URL or email address with
   # characters that end one in a text, and a domain by its form only.
   defp alone(module, value) when module in @network,
-    do: for({_, _, _, _} = parsed <- [module.parse_value(value)], do: parsed)
+    do:
+      for(
+        true <- [can_be?(module, value)],
+        {_, _, _, _} = parsed <- [module.parse_value(value)],
+        do: parsed
+      )
 
   defp alone(_module, _value), do: []
+
+  defp can_be?(module, value), do: String.contains?(value, @needed[module])
 
   # No control or format characters, and no whitespace but the plain space, which only the
   # parsers of user agents, Windows paths, registry keys and ASNs take, one at a time and inside.
