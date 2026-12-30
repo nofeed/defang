@@ -6,8 +6,6 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-29
-
 ### Changed
 
 - Letters of Chinese, Japanese and Korean (Han, Hiragana, Katakana and Hangul) no longer hide the

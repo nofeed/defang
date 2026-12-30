@@ -20,7 +20,7 @@ Add `defang` to the dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:defang, "~> 0.8.0"}
+    {:defang, "~> 0.7.2"}
   ]
 end
 ```
